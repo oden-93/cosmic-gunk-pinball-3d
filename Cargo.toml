@@ -1,0 +1,15 @@
+[package]
+name = "cosmic-gunk-pinball-3d"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fontdue = "0.9.5"
+macroquad = { version = "0.4.16", features = ["audio"] }
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
