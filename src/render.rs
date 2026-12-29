@@ -312,7 +312,7 @@ impl Renderer {
             glow(&mut l2, l.p, l.r * 3.2, 0.03, Color::new(l.col[0], l.col[1], l.col[2], 0.6 * l.on));
         } }
         for (i, &t) in s.flash.attack.iter().enumerate() { if t > 0.0 { glow(&mut l2, ATTACK[i], 2.6, 0.04, Color::new(1.0, 0.1, 0.1, 0.95)); } }
-        for (i, &t) in s.flash.launchb.iter().enumerate() { if t > 0.0 { glow(&mut l2, LAUNCHB[i], 2.0, 0.04, Color::new(1.0, 0.7, 0.3, 0.9)); } }
+        for (i, &t) in s.flash.launchb.iter().enumerate() { if t > 0.0 { glow(&mut l2, LAUNCHB[i], 1.5, 0.04, Color::new(1.0, 0.7, 0.3, 0.9)); } }
         if s.ball != Ball::Gone && s.z >= 0.0 { // ball shadow, sliding away as it climbs the ramp
             let o = v2(0.16, -0.16) * (1.0 + s.z * 1.5);
             glow(&mut l2, s.pos + o, 0.75, 0.05, Color::new(0.0, 0.0, 0.0, 0.85));
@@ -337,8 +337,9 @@ impl Renderer {
             let c = LAUNCHB[i]; let hot = s.flash.launchb[i] > 0.0; let g = if hot { 0.6 } else { 0.0 };
             let k = 1.0 + 0.05 * (s.time * 4.0 + i as f64 * 2.0).sin() + if hot { 0.12 } else { 0.0 };
             let (skin, sore, pus) = ([0.72, 0.38, 0.34], [0.85, 0.16, 0.20], lv[p.launch_lv].map(|v| (v * 0.8 + 0.25).min(1.0)));
-            d.lathe(c, &[(0.86, 0.0, skin), (0.76, 0.3, skin), (0.62 * k, 0.65 * k, sore), (0.42 * k, 0.88 * k, sore), (0.36 * k, 0.92 * k, pus), (0.22 * k, 1.10 * k, pus), (0.0, 1.17 * k, [1.0, 1.0, 0.8])], 22, g);
-            for q in 0..6 { let a = q as f64 * 1.047 + i as f64 * 0.5; d.wart(c + v2(a.cos(), a.sin()) * 0.72, 0.24, 0.12, [0.80, 0.72, 0.25]); }
+            let r = LAUNCHB_R / 0.7;
+            d.lathe(c, &[(0.86 * r, 0.0, skin), (0.76 * r, 0.3, skin), (0.62 * k * r, 0.62 * k, sore), (0.42 * k * r, 0.80 * k, sore), (0.38 * k * r, 0.84 * k, pus), (0.24 * k * r, 0.98 * k, pus), (0.0, 1.04 * k, [1.0, 1.0, 0.8])], 22, g);
+            for q in 0..6 { let a = q as f64 * 1.047 + i as f64 * 0.5; d.wart(c + v2(a.cos(), a.sin()) * 0.72 * r, 0.24, 0.12 * r, [0.80, 0.72, 0.25]); }
         }
         // Slime running down the arch wall and stretching as it drips.
         for i in 0..34 {
@@ -370,6 +371,8 @@ impl Renderer {
             } else { d.prism(&taper(a, b, r, r, 4), z, 0.95, col, col, g); d.wart(a + (b - a) * 0.5, 0.95, 0.12, col); }
         }
         if s.post_t > 0.0 && (s.post_t > 8.0 || (s.time * 6.0) as i64 % 2 == 0) { d.lathe(POST, &[(0.3, 0.0, [0.2, 0.9, 1.0]), (0.3, 0.7, [0.4, 1.0, 1.0]), (0.0, 0.85, [1.0; 3])], 16, 0.2); }
+        tongue(&mut d, s);
+        eyelids(&mut d, s.time);
         for i in 0..2 {
             let (c, hw) = FLAG[i]; let a = s.flag_a[i]; let z = 1.0;
             let (dy, dz) = (a.sin() * 0.62, -a.cos() * 0.62);
@@ -487,6 +490,7 @@ impl Renderer {
         let ls = 8.0 * u * ((w - 6.5 * u) / measure_text("COSMIC GUNK", self.big.as_ref(), 100, 8.0 * u / 100.0).width).min(1.15);
         self.heavy("COSMIC GUNK", x + 2.9 * u, y + 12.4 * u, ls, Color::new(0.62, 1.0, 0.12, 1.0));
         self.heavy("PINBALL 3D", x + 2.8 * u, y + 19.2 * u, 6.2 * u, Color::new(1.0, 0.36, 0.42, 1.0));
+        self.text(concat!("v", env!("CARGO_PKG_VERSION")), x + 30.6 * u, y + 18.8 * u, 2.2 * u, dim);
         // The logo eye watches the ball, and blinks.
         let e = vec2(x + w - 8.4 * u, y + 16.4 * u); let r = 3.9 * u; let to = vec2(s.pos.x as f32 - 34.0, 31.0 - s.pos.y as f32).normalize_or_zero() * r * 0.36;
         draw_circle(e.x, e.y, r * 1.12, Color::new(0.45, 0.06, 0.14, 1.0)); draw_circle(e.x, e.y, r, Color::new(0.96, 0.92, 0.74, 1.0));
@@ -513,16 +517,19 @@ impl Renderer {
             if scores.is_empty() { self.center("No scores yet", cx, y + 33.0 * u, 3.0 * u, dim); }
         }
         // Rank, fuel, multiplier.
-        self.text("RANK", x + 3.0 * u, y + 48.4 * u, 2.6 * u, dim); self.text(RANKS[p.rank], x + 13.0 * u, y + 48.5 * u, 3.4 * u, WHITE);
-        self.text("FUEL", x + 3.0 * u, y + 52.6 * u, 2.6 * u, dim);
-        for i in 0..10 {
-            let on = p.fuel > i as f64 * 10.0; let c = if i < 2 { RED } else if i < 5 { gold } else { GREEN };
-            draw_rectangle(x + (13.0 + i as f32 * 2.6) * u, y + 50.6 * u, 2.1 * u, 2.2 * u, if on && game { c } else { Color::new(0.20, 0.09, 0.22, 1.0) });
-        }
-        self.text("FIELD", x + 3.0 * u, y + 56.8 * u, 2.6 * u, dim); self.text(&format!("{}x", MULTS[s.mult]), x + 13.0 * u, y + 56.9 * u, 3.4 * u, if s.mult > 0 { gold } else { WHITE });
-        self.text("JACKPOT", x + 21.0 * u, y + 56.8 * u, 2.6 * u, dim); self.text(&commas(p.jackpot), x + 34.0 * u, y + 56.9 * u, 3.0 * u, WHITE);
+        let row = |i: usize| y + (47.5 + 3.5 * i as f32) * u;
+        let bar = |i: usize, fill: f32, col: &dyn Fn(usize) -> Color| for k in 0..10 {
+            draw_rectangle(x + (14.0 + k as f32 * 2.6) * u, row(i) - 2.0 * u, 2.1 * u, 2.1 * u, if game && fill > k as f32 / 10.0 { col(k) } else { Color::new(0.20, 0.09, 0.22, 1.0) });
+        };
+        self.text("RANK", x + 3.0 * u, row(0), 2.6 * u, dim); self.text(RANKS[p.rank], x + 14.0 * u, row(0) + 0.1 * u, 3.2 * u, WHITE);
+        self.text("FUEL", x + 3.0 * u, row(1), 2.6 * u, dim); bar(1, p.fuel as f32 / 100.0, &|k| if k < 2 { RED } else if k < 5 { gold } else { GREEN });
+        self.text("TONGUE", x + 3.0 * u, row(2), 2.3 * u, dim);
+        if p.tongue_ready && game { self.text("LIKES YOU!", x + 14.0 * u, row(2) + 0.1 * u, 3.2 * u, if (s.time * 3.0) as i64 % 2 == 0 { gold } else { Color::new(1.0, 0.5, 0.65, 1.0) }); }
+        else { bar(2, p.fed as f32 / p.hunger as f32, &|_| Color::new(1.0, 0.42, 0.58, 1.0)); }
+        self.text("FIELD", x + 3.0 * u, row(3), 2.6 * u, dim); self.text(&format!("{}x", MULTS[s.mult]), x + 14.0 * u, row(3) + 0.1 * u, 3.2 * u, if s.mult > 0 { gold } else { WHITE });
+        self.text("JACKPOT", x + 21.0 * u, row(3), 2.6 * u, dim); self.text(&commas(p.jackpot), x + 34.0 * u, row(3) + 0.1 * u, 3.0 * u, WHITE);
         // Info and mission boxes.
-        boxed(y + 59.0 * u, 11.5 * u);
+        boxed(y + 59.6 * u, 10.9 * u);
         if s.tilted { self.center("TILTED, LOSER", cx, y + 66.8 * u, 6.0 * u, RED); }
         else if s.info_t > 0.0 { self.wrap(&s.info, x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, gold); }
         else if game && s.in_lane() { self.wrap("Hold SPACE to pull the plunger. Release to launch", x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, cy); }
@@ -539,6 +546,78 @@ impl Renderer {
         for (i, t) in ["Flippers: Z and /  (or left and right arrows)".to_string(), "Nudge: X, . and up arrow     Pause: F3".into(), "New game: F2   Full screen: F4   Speed: - +".into(), format!("Music (M): {}   Sound (S): {}   Voice (V): {}", onoff(music && !muted), onoff(!muted), onoff(voice && !muted))].iter().enumerate() {
             self.text(t, x + 3.0 * u, y + (89.8 + 2.9 * i as f32) * u, 2.05 * u, dim);
         }
+    }
+}
+
+/// The long wet tongue in the drain. It coils round a ball it has caught.
+fn tongue(m: &mut MeshB, s: &Sim) {
+    let root = vec3(MAW.x as f32, -1.7, 0.05); let tip = vec3(s.tongue.x as f32, s.tongue.y as f32, s.tongue_z as f32);
+    let t = s.time as f32; let caught = matches!(s.ball, Ball::Tongue { t, .. } if t > 0.10);
+    // Path: root, a swaying belly, then the tip.
+    let sway = vec3((t * 1.9).sin() * 0.9 - (tip.x - root.x) * 0.35, 0.2, 0.75 + 0.2 * (t * 2.6).cos());
+    let mid = (root + tip) * 0.5 + sway; let mut path: Vec<Vec3> = (0..=22).map(|i| { let k = i as f32 / 22.0; root * (1.0 - k) * (1.0 - k) + mid * 2.0 * k * (1.0 - k) + tip * k * k }).collect();
+    let coil = 20;
+    if caught { // one and a quarter turns around the ball
+        let c = v3(s.pos, s.z + BALL_R); path.pop();
+        for i in 0..=coil { let a = i as f32 / coil as f32 * std::f32::consts::TAU * 1.25 - 1.6; path.push(c + vec3(a.cos() * 0.52, a.sin() * 0.52, -0.22 + 0.5 * i as f32 / coil as f32)); }
+    } else { // curl the end up
+        for i in 1..=6 { let k = i as f32 / 6.0; let d = (tip - mid).normalize(); path.push(tip + d * 0.75 * k + Vec3::Z * 0.45 * k * k); }
+    }
+    let n = path.len(); let glad = s.p().tongue_ready && s.phase == Phase::Play;
+    let sides = 12; let mut rings: Vec<Vec<(Vec3, Vec3)>> = vec![];
+    for i in 0..n {
+        let dir = (path[(i + 1).min(n - 1)] - path[i.saturating_sub(1)]).normalize_or_zero();
+        let side = dir.cross(Vec3::Z).normalize_or_zero(); let up = side.cross(dir).normalize_or_zero();
+        let k = i as f32 / (n - 1) as f32;
+        let body = if caught { 0.62 - 0.46 * (k * 1.25).min(1.0) } else { 0.66 - 0.30 * k };
+        let w = body * (1.0 - ((k - 0.86) / 0.14).max(0.0).powi(2)).max(0.0).sqrt().max(0.03); let h = w * if caught { 0.6 } else { 0.42 };
+        rings.push((0..sides).map(|j| {
+            let a = j as f32 / sides as f32 * std::f32::consts::TAU; let groove = if j == 3 { 0.55 } else { 1.0 };
+            (path[i] + side * a.cos() * w + up * a.sin() * h * groove, (side * a.cos() * h + up * a.sin() * w).normalize_or_zero())
+        }).collect());
+    }
+    let shade = |i: usize, j: usize, nn: Vec3| {
+        let bump = 0.88 + 0.12 * ((i * 7 + j * 3) % 5) as f32 / 4.0; let base = if glad { [1.0, 0.50, 0.62] } else { [0.86, 0.22, 0.36] };
+        let c = if j == 3 { [0.52, 0.07, 0.18] } else { base }; lit(c.map(|v| v * bump), nn, if glad { 0.12 + 0.10 * (t * 5.0).sin() } else { 0.06 })
+    };
+    for i in 0..n - 1 { for j in 0..sides { let q = (j + 1) % sides; let (a, b, c, e) = (rings[i][j], rings[i][q], rings[i + 1][q], rings[i + 1][j]);
+        m.quad_c([a.0, b.0, c.0, e.0], [shade(i, j, a.1), shade(i, q, b.1), shade(i + 1, q, c.1), shade(i + 1, j, e.1)]); } }
+    // Taste buds, and strings of drool.
+    for i in (3..20).step_by(2) { for j in [2, 4] { let p = rings[i][j].0; m.wart(v2(p.x as f64, p.y as f64), p.z as f64 - 0.03, 0.07, [0.95, 0.55, 0.60]); } }
+    for i in [7, 12, 17] {
+        let p = rings[i][0].0; let l = 0.25 + 0.18 * (t * 1.7 + i as f32).sin(); let w = 0.05;
+        m.quad([p + vec3(-w, 0.0, 0.0), p + vec3(w, 0.0, 0.0), p + vec3(w * 0.5, -l, -0.1), p + vec3(-w * 0.5, -l, -0.1)], Vec3::Z, SLIME, 0.2);
+        m.lathe(v2(p.x as f64, (p.y - l) as f64), &[(0.0, p.z as f64 - 0.2, SLIME), (0.09, p.z as f64 - 0.1, SLIME), (0.0, p.z as f64 + 0.02, [0.8, 1.0, 0.5])], 7, 0.2);
+    }
+}
+
+/// How closed the eyeball planet is, 0 to 1: irregular blinks, sometimes a double.
+fn blink(time: f64) -> f64 {
+    let n = (time / 3.1).floor(); let t = time - n * 3.1; let i = n as usize;
+    let at = 0.4 + 1.8 * rnd(i, 61);
+    let one = |at: f64| { let k = (t - at) / 0.34; if (0.0..1.0).contains(&k) { (k * std::f64::consts::PI).sin().powf(0.6) } else { 0.0 } };
+    one(at).max(if rnd(i, 62) > 0.7 { one(at + 0.42) } else { 0.0 })
+}
+
+/// Fleshy lids that sweep over the eyeball planet, behind the front of its slime ring.
+fn eyelids(m: &mut MeshB, time: f64) {
+    let b = blink(time); if b < 0.02 { return; }
+    let (c, r) = PLANET; let r = r * 1.03; let n = 26;
+    for lid in [1.0, -1.0] { for i in 0..n {
+        let edge = |i: usize| { let x = -r + 2.0 * r * i as f64 / n as f64; let h = (r * r - x * x).max(0.0).sqrt(); let meet = -0.18 * h; (x, h * lid, h * lid + (meet - h * lid) * b) };
+        let ((x0, a0, e0), (x1, a1, e1)) = (edge(i), edge(i + 1)); let z = 0.010;
+        for q in 0..3 { // bands: dark rim, flesh, wet lash line
+            let (k0, k1) = [(0.0, 0.18), (0.18, 0.86), (0.86, 1.0)][q]; let col = [[0.36, 0.10, 0.22], [0.66, 0.24, 0.38], [0.18, 0.02, 0.08]][q];
+            let f = |x: f64, a: f64, e: f64, k: f64| v3(c + v2(x, a + (e - a) * k), z);
+            let s = 0.80 + 0.30 * (lid * 0.5 - x0 / r * 0.4) as f32; let col = col.map(|v| v * s);
+            m.quad([f(x0, a0, e0, k0), f(x1, a1, e1, k0), f(x1, a1, e1, k1), f(x0, a0, e0, k1)], Vec3::Z, col, 0.0);
+        }
+    } }
+    for i in 0..30 { // front of the ring, matching the painted one
+        let at = |i: usize, rr: f64| { let a = std::f64::consts::PI * (1.0 + i as f64 / 30.0); let (u, v) = (rr * a.cos(), rr * a.sin() / 3.6); c + v2(u * 0.95 - v * 0.31, u * 0.31 + v * 0.95) };
+        if (at(i, 2.75) - c).len() > r + 0.25 { continue; }
+        for (q, k) in [(2.36, 0.75), (2.55, 1.0), (2.74, 0.7), (2.93, 1.0)] { let g = k as f32;
+            m.quad([v3(at(i, q), 0.014), v3(at(i + 1, q), 0.014), v3(at(i + 1, q + 0.20), 0.014), v3(at(i, q + 0.20), 0.014)], Vec3::Z, [0.52 * g, 0.86 * g, 0.10], 0.0); }
     }
 }
 

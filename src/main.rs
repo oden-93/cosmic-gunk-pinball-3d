@@ -14,7 +14,7 @@ fn conf() -> macroquad::conf::Conf {
     let ic = |n| paint::icon(n);
     macroquad::conf::Conf {
         miniquad_conf: miniquad::conf::Conf {
-            window_title: "Cosmic Gunk Pinball 3D".into(),
+            window_title: concat!("Cosmic Gunk Pinball 3D  v", env!("CARGO_PKG_VERSION")).into(),
             window_width: 1120, window_height: 820, high_dpi: true, sample_count: 4, window_resizable: true,
             icon: Some(miniquad::conf::Icon { small: ic(16).try_into().unwrap(), medium: ic(32).try_into().unwrap(), big: ic(64).try_into().unwrap() }),
             ..Default::default()
@@ -83,6 +83,11 @@ async fn main() {
         snd.set_muted(true); sim = Sim::new(12345);
         if *t > 0.0 { sim.start_game(1); }
         while sim.time < *t { let i = sim.autopilot(); sim.step(&i); }
+        // --shot out.png <seconds> tongue: also drop the ball in the drain and stop mid-bite.
+        if args.last().is_some_and(|a| a == "tongue") {
+            sim.ball = Ball::Free; sim.pos = v2(9.9, 3.0); sim.vel = v2(0.0, -8.0); sim.phase = Phase::Play;
+            let mut n = 0; while n < 700 { sim.step(&Input::default()); if matches!(sim.ball, Ball::Tongue { .. }) { n += 1; } }
+        }
         sim.fx.clear();
     }
     // Developer aid: --over skips to the end of an autopilot game, to try the high score prompt.

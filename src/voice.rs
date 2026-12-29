@@ -4,11 +4,11 @@ use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Line { GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick }
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool }
 use Line::*;
 
-pub const LINES: [Line; 20] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick];
+pub const LINES: [Line; 26] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool];
 
 impl Line {
     pub fn text(self) -> &'static str {
@@ -16,6 +16,7 @@ impl Line {
             GetGunked => "GET GUNKED!", Yolo => "YOLO!", Douglas => "DOUGLAS!", TrippyNicky => "TRIPPY NICKY!", RedGold => "RED GOLD!",
             Doogle => "DOOGLE!", MrPoopyButthole => "MR POOPY BUTTHOLE", FeedMe => "FEED ME!", Nasty => "NASTY!", Disgusting => "DISGUSTING!", YeeBoi => "YEEEEEEEEE BOIIIIIIIII!",
             TripularNicholas => "TRIPULAR NICHOLAS!", DougieDee => "DOUGIE DEE!", Peener => "HOLD ONTO YOUR PEENER!", GnarGar => "GNAR GAR!", SickoMode => "SICKO MODE!", FunkyButtluvin => "FUNKY BUTTLUVIN!", LeapingLizards => "LEAPING LIZARDS!", HolyConnoli => "HOLY CONNOLI!", Frick => "FRICK!!",
+            TwoTwos => "TWO TWOS MY POO POOS!", RipIt => "RIP IT!", DataCenters => "DATA CENTERS????", Ligma => "LIGMA!", BushLeague => "BUSH LEAGUE!", AfterSchool => "THIS AIN'T NO AFTER SCHOOL SPECIAL!",
         }
     }
     fn recording(self) -> &'static [u8] {
@@ -34,6 +35,12 @@ impl Line {
             LeapingLizards => include_bytes!("../assets/voice/leaping_lizards.wav"),
             HolyConnoli => include_bytes!("../assets/voice/holy_connoli.wav"),
             Frick => include_bytes!("../assets/voice/frick.wav"),
+            TwoTwos => include_bytes!("../assets/voice/two_twos.wav"),
+            RipIt => include_bytes!("../assets/voice/rip_it.wav"),
+            DataCenters => include_bytes!("../assets/voice/data_centers.wav"),
+            Ligma => include_bytes!("../assets/voice/ligma.wav"),
+            BushLeague => include_bytes!("../assets/voice/bush_league.wav"),
+            AfterSchool => include_bytes!("../assets/voice/after_school.wav"),
         }
     }
     /// Who gets to interrupt whom, and how long to wait so the line lands after its sound effect.
@@ -42,6 +49,7 @@ impl Line {
             FeedMe => (5, 0.2), MrPoopyButthole => (4, 3.1), Douglas => (3, 0.9), GetGunked => (2, 1.6), RedGold => (2, 0.9), YeeBoi => (3, 1.0), Nasty => (2, 1.4),
             Yolo => (1, 0.25), Doogle => (1, 0.4), Disgusting => (1, 0.3), TrippyNicky => (1, 0.25),
             TripularNicholas => (1, 0.25), DougieDee => (1, 0.4), Peener => (1, 0.1), GnarGar => (1, 0.2), SickoMode => (2, 1.0), FunkyButtluvin => (1, 0.5), LeapingLizards => (1, 0.15), HolyConnoli => (1, 0.2), Frick => (1, 0.05),
+            TwoTwos => (3, 1.0), RipIt => (1, 0.15), DataCenters => (1, 0.5), Ligma => (1, 0.05), BushLeague => (2, 1.6), AfterSchool => (2, 0.3),
         }
     }
 }

@@ -39,6 +39,7 @@ Needs [Rust](https://rustup.rs). This builds the game and adds a desktop icon:
 - **Hazard targets:** hit all three to restore both outlane kickbacks.
 - **Hyperspace chute:** repeat shots give points, the jackpot, a center post, the gravity well, then an extra ball.
 - **Medal targets:** the third full set gives an extra ball. So does reaching 3,000,000 points.
+- **The tongue:** it lives in the drain and eats balls that fall in. Smash enough eyeball bumpers to fill the TONGUE meter and it flings your next ball back instead.
 - **Tilt:** nudge too much and you lose the flippers, the mission and the end-of-ball bonus.
 
 High scores are saved in `%APPDATA%\CosmicGunkPinball3D\scores.txt`.

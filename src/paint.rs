@@ -231,9 +231,9 @@ pub fn playfield(sim: &Sim, font: Option<&[u8]>) -> (usize, usize, Vec<u8>) {
     for i in 0..7 { let a = i as f64 / 7.0 * std::f64::consts::TAU + 0.3; let d = v2(a.cos(), a.sin()); let e = v2((a + 0.55).cos(), (a + 0.55).sin()); p.tentacle(WELL + d * 1.2, WELL + d * 3.0, WELL + e * 3.7, 0.34, tc); }
     p.tentacle(v2(0.0, 22.0), v2(3.5, 20.5), v2(4.2, 18.6), 0.55, [0.30, 0.62, 0.30]);
     p.tentacle(v2(18.4, 28.0), v2(14.5, 32.5), v2(12.5, 29.8), 0.6, [0.30, 0.62, 0.30]);
-    p.eyeball(v2(4.3, 14.3), 1.7, [0.95, 0.55, 0.05], v2(0.14, -0.08), 4.0);
+    p.eyeball(PLANET.0, PLANET.1, [0.95, 0.55, 0.05], v2(0.14, -0.08), 4.0);
     // Slime ring: an eyeball planet needs one.
-    let (c, k) = (v2(4.3, 14.3), TEX_K);
+    let (c, k) = (PLANET.0, TEX_K);
     p.shade(c, c, 3.6, |q| {
         let d = q - c; let (u, v) = (d.x * 0.95 + d.y * 0.31, (-d.x * 0.31 + d.y * 0.95) * 3.6); let r = (u * u + v * v).sqrt();
         let band = (0.5 - ((r - 2.75).abs() - 0.42) * k * 0.4).clamp(0.0, 1.0); let g = (0.55 + 0.45 * (r * 17.0).sin()) as f32;
@@ -247,7 +247,7 @@ pub fn playfield(sim: &Sim, font: Option<&[u8]>) -> (usize, usize, Vec<u8>) {
     p.shade(c, c, 1.6, |q| { let d = (q - c) * (1.0 / 1.6); let l = d.len(); let e = (d - v2(-0.45, 0.45)).len();
         ([0.80, 1.0, 0.85], if l > 1.0 { 0.0 } else { (0.10 + 0.35 * l.powi(6) + 0.55 * (1.0 - e * 3.2).max(0.0)) as f32 }) });
     for (x, l) in [(-1.2, 0.9), (-0.8, 0.5), (-0.35, 1.0), (0.1, 0.45), (0.6, 0.75)] { let y = (1.78f64 * 1.78 - x * x).sqrt(); p.line(c + v2(x, y), c + v2(x, y - l), 0.24, [0.40, 0.84, 0.08], 1.0); p.disc(c + v2(x, y - l), 0.17, [0.48, 0.92, 0.12], 1.0); p.disc(c + v2(x - 0.05, y - l + 0.05), 0.05, [1.0, 1.0, 0.8], 1.0); }
-    p.maw(v2(9.25, 0.9), 3.9, 2.7);
+    p.maw(MAW, 3.9, 2.7);
     // Swirling throat of the gravity well, inside the promotion ring.
     p.shade(WELL, WELL, 1.7, |q| {
         let d = q - WELL; let r = d.len(); let a = d.y.atan2(d.x);
@@ -258,7 +258,7 @@ pub fn playfield(sim: &Sim, font: Option<&[u8]>) -> (usize, usize, Vec<u8>) {
     p.ring(WELL, 1.95, 0.5, [0.10, 0.02, 0.10], 0.9);
     // Bumper zones and lane shading.
     for &c in &ATTACK { p.glow(c, 2.1, [0.75, 0.05, 0.15], 0.8); p.ring(c, 1.2, 0.16, [0.55, 0.04, 0.10], 0.9); }
-    for &c in &LAUNCHB { p.glow(c, 1.6, [0.9, 0.3, 0.5], 0.7); p.ring(c, 0.88, 0.12, [0.75, 0.75, 0.1], 0.8); }
+    for &c in &LAUNCHB { p.glow(c, 1.15, [0.9, 0.3, 0.5], 0.7); p.ring(c, 0.60, 0.09, [0.75, 0.75, 0.1], 0.8); }
     p.poly(&[v2(18.5, -2.0), v2(20.0, -2.0), v2(20.0, 26.0), v2(18.5, 25.2)], [0.05, 0.05, 0.10], 0.75);
     for i in 0..6 { let y = 14.0 + i as f64 * 1.6; let col = [0.6, 1.0, 0.1]; p.line(v2(18.9, y), v2(19.25, y + 0.4), 0.1, col, 0.7); p.line(v2(19.25, y + 0.4), v2(19.6, y), 0.1, col, 0.7); }
     p.poly(&[v2(16.15, 20.3), v2(17.95, 20.3), v2(17.85, 24.9), v2(16.15, 24.3)], [0.08, 0.02, 0.16], 0.85);
@@ -292,17 +292,27 @@ pub fn playfield(sim: &Sim, font: Option<&[u8]>) -> (usize, usize, Vec<u8>) {
     (w, h, p.rgba())
 }
 
-/// App icon: a slimed eyeball.
+/// App icon: one big angry eyeball under a cap of slime. Few, bold shapes, so it reads at small sizes.
 pub fn icon(n: usize) -> Vec<u8> {
     let mut p = Paint::new(n, n, n as f64 / 10.0, v2(-5.0, 5.0), None);
-    for q in &mut p.px { *q = [0.13, 0.03, 0.18]; }
-    p.glow(v2(0.0, -0.5), 6.5, [0.4, 0.9, 0.1], 0.6);
-    p.eyeball(v2(0.0, -0.6), 3.7, [0.95, 0.35, 0.05], v2(0.05, -0.05), 2.0);
-    let g = [0.42, 0.90, 0.08];
-    p.poly(&[v2(-5.0, 5.0), v2(5.0, 5.0), v2(5.0, 3.1), v2(-5.0, 3.1)], g, 1.0);
-    for (x, y, w) in [(-4.3, 0.2, 0.75), (-2.7, 1.9, 0.6), (-1.0, 1.0, 0.75), (0.8, 2.3, 0.6), (2.5, 0.4, 0.8), (4.2, -1.2, 0.75)] {
-        p.line(v2(x, 4.0), v2(x, y), w * 1.7, g, 1.0); p.disc(v2(x, y), w, g, 1.0); p.disc(v2(x - 0.2, y + 0.15), w * 0.3, [0.95, 1.0, 0.7], 0.9);
+    for q in &mut p.px { *q = [0.20, 0.03, 0.30]; }
+    let (c, r) = (v2(0.0, -0.75), 3.75);
+    p.disc(c, r + 0.45, [0.05, 0.0, 0.08], 1.0);
+    p.disc(c, r, [0.78, 0.70, 0.52], 1.0); p.disc(c + v2(-0.25, 0.3), r - 0.45, [0.99, 0.96, 0.84], 1.0);
+    for (a, l) in [(3.5, 1.5), (4.15, 1.2), (5.2, 1.3), (5.9, 1.5)] { // fat veins with a single fork
+        let at = |a: f64, d: f64| c + v2(f64::cos(a), f64::sin(a)) * d; let red = [0.85, 0.05, 0.08];
+        let m = at(a + 0.10, r - l * 0.55);
+        p.line(at(a, r - 0.1), m, 0.40, red, 1.0); p.line(m, at(a - 0.10, r - l), 0.26, red, 1.0); p.line(m, at(a + 0.30, r - l * 0.9), 0.24, red, 1.0);
     }
+    let i = c + v2(0.0, -0.1);
+    p.disc(i, 2.05, [0.25, 0.04, 0.0], 1.0); p.disc(i, 1.75, [1.0, 0.42, 0.0], 1.0); p.disc(i, 1.15, [1.0, 0.78, 0.10], 1.0);
+    p.poly(&[i + v2(0.0, 1.65), i + v2(-0.52, 0.0), i + v2(0.0, -1.65), i + v2(0.52, 0.0)], [0.02, 0.0, 0.02], 1.0);
+    p.disc(i + v2(-0.85, 0.85), 0.42, [1.0; 3], 1.0);
+    for (o, col) in [(0.34, [0.04, 0.16, 0.0]), (0.0, [0.45, 0.95, 0.08])] {
+        p.poly(&[v2(-5.0, 5.0), v2(5.0, 5.0), v2(5.0, 2.9 - o), v2(-5.0, 2.9 - o)], col, 1.0);
+        for (x, y, w) in [(-3.6, -0.4, 0.95), (-0.9, 2.1, 0.80), (1.3, 2.5, 0.65), (3.7, 0.7, 0.95)] { p.line(v2(x, 4.0), v2(x, y), (w + o) * 2.0, col, 1.0); }
+    }
+    for q in [v2(-3.9, -0.4), v2(3.4, 0.7), v2(-1.15, 2.1)] { p.disc(q, 0.27, [1.0, 1.0, 0.85], 1.0); }
     let r = 1.6; let mut out = p.rgba();
     for j in 0..n { for i in 0..n { // rounded corners
         let q = p.at(i, j); let d = v2((q.x.abs() - 5.0 + r).max(0.0), (q.y.abs() - 5.0 + r).max(0.0)).len() - r;

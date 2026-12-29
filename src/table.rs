@@ -36,8 +36,9 @@ pub const FLIP_UP: f64 = 28.0 * std::f64::consts::PI / 180.0;
 
 pub const ATTACK: [V2; 4] = [v2(10.6, 28.4), v2(8.4, 26.2), v2(12.8, 26.2), v2(10.6, 24.0)];
 pub const ATTACK_R: f64 = 0.95;
-pub const LAUNCHB: [V2; 3] = [v2(1.2, 26.0), v2(3.6, 26.0), v2(2.4, 23.7)];
-pub const LAUNCHB_R: f64 = 0.7;
+/// Small enough that a ball fits through every gap around them, so none can settle there.
+pub const LAUNCHB: [V2; 3] = [v2(1.42, 26.0), v2(3.33, 26.0), v2(2.38, 24.2)];
+pub const LAUNCHB_R: f64 = 0.45;
 pub const RELANE: [V2; 3] = [v2(7.2, 31.8), v2(8.8, 31.8), v2(10.4, 31.8)];
 pub const LALANE: [V2; 3] = [v2(1.25, 29.0), v2(2.7, 29.0), v2(4.05, 29.0)];
 pub const INLANE: [V2; 2] = [v2(2.45, 10.6), v2(FIELD_W - 2.45, 10.6)];
@@ -47,6 +48,9 @@ pub const WORM: [V2; 3] = [v2(1.0, 20.6), v2(17.3, 18.7), v2(13.9, 31.0)];
 pub const WORM_KICK: [V2; 3] = [v2(14.0, -20.0), v2(-20.0, -12.0), v2(-10.0, -20.0)];
 pub const HYPER: V2 = v2(16.9, 23.4);
 pub const WELL: V2 = v2(9.25, 12.6);
+/// Middle of the mouth that serves as the drain, and the eyeball planet painted on the table.
+pub const MAW: V2 = v2(9.25, 0.9);
+pub const PLANET: (V2, f64) = (v2(4.3, 14.3), 1.7);
 pub const POST: V2 = v2(9.25, 3.1);
 /// Spinner flags: centre and half-width (their axles are horizontal).
 pub const FLAG: [(V2, f64); 2] = [(v2(3.7, 20.9), 1.1), (v2(14.95, 25.4), 1.05)];

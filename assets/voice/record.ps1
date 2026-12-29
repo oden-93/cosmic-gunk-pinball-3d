@@ -6,8 +6,10 @@ $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(22050, 'Sixtee
 $lines = [ordered]@{
   get_gunked = 'Get, gunked!'; yolo = 'Yoh, low!'; douglas = 'Douglas!'; trippy_nicky = 'Trippy, Nicky!'; red_gold = 'Red, gold!'
   doogle = 'Doogul!'; mr_poopy_butthole = 'Mister, Poopy, Butt hole!'; feed_me = 'Feed, me!'; nasty = 'Nasty!'; disgusting = 'Disgusting!'; yee = 'Yee!'; boi = 'Boy!'
-  tripular_nicholas = 'Trippular, Nicholas!'; dougie_dee = 'Duggy, Dee!'; peener = 'Hold onto your, peener!'; gnar_gar = 'Nar, gar!'
-  sicko_mode = 'Sicko, mode!'; funky_buttluvin = 'Funky, butt luvin!'; leaping_lizards = 'Leaping, lizards!'; holy_connoli = 'Holy, cannoli!'; frick = 'Frick!'
+  tripular_nicholas = 'Trippular, Nicholas!'; dougie_dee = 'Duggy, Dee!'; peener = 'Hold onto your, peener!'; gnar_gar = '<phoneme alphabet="ipa" ph="nɑɹ">narr</phoneme>, <phoneme alphabet="ipa" ph="ɡɑɹ">garr</phoneme>!'
+  sicko_mode = 'Sicko, mode!'; funky_buttluvin = 'Funky, butt loving!'; leaping_lizards = 'Leaping, lizards!'; holy_connoli = 'Holy, cannoli!'; frick = 'Frick!'
+  two_twos = 'Two twos, my poo poos!'; rip_it = 'Rip it!'; data_centers = 'Data centers?'; ligma = 'Ligma!'
+  bush_league = 'Bush league!'; after_school = "This ain't no, after school special!"
 }
 foreach ($k in $lines.Keys) {
   $text = $lines[$k] -replace ',', '<break time="40ms"/>'
