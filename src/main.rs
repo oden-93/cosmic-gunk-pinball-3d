@@ -19,8 +19,8 @@ fn conf() -> macroquad::conf::Conf {
             icon: Some(miniquad::conf::Icon { small: ic(16).try_into().unwrap(), medium: ic(32).try_into().unwrap(), big: ic(64).try_into().unwrap() }),
             ..Default::default()
         },
-        draw_call_vertex_capacity: 40000,
-        draw_call_index_capacity: 120000,
+        draw_call_vertex_capacity: render::MAX_V,
+        draw_call_index_capacity: render::MAX_I,
         ..Default::default()
     }
 }
@@ -96,9 +96,11 @@ async fn main() {
         while sim.phase != Phase::Over { let i = sim.autopilot(); sim.step(&i); }
         sim.fx.clear();
     }
-    // Developer aid: --perf compares frame times before and during the longest voice line, then exits.
+    // Developer aid: --perf [full] [seconds] times a real autopilot game (nearly silent), optionally full screen, then exits.
     let perf = args.iter().any(|a| a == "--perf");
-    let (mut calm, mut talk, mut asked) = (vec![], vec![], false);
+    if perf { sim = Sim::new(77); sim.start_game(1); if args.iter().any(|a| a == "full") { full = true; set_fullscreen(true); } }
+    let perf_for = args.iter().filter_map(|a| a.parse::<f64>().ok()).next().unwrap_or(9.0);
+    let (mut times, mut work) = (vec![], vec![]);
     let began = get_time();
     gfx.warm_up();
     let mut frames = 0;
@@ -106,17 +108,18 @@ async fn main() {
         frames += 1;
         let dt = (get_frame_time() as f64).min(0.05);
         if perf {
-            let t = get_time() - began; let ms = get_frame_time() * 1000.0;
-            if (2.0..5.0).contains(&t) { calm.push(ms); }
-            if t > 5.0 && !asked { asked = true; maw.request(voice::Line::YeeBoi, get_time() - 1.0); }
-            if t > 5.1 { if maw.speaking(get_time()).is_some() { talk.push(ms); } else {
-                for (n, v) in [("quiet", &mut calm), ("talking", &mut talk)] {
+            let t = get_time() - began;
+            if t > 2.0 { times.push(get_frame_time() * 1000.0); }
+            if t > perf_for {
+                for (n, v) in [("frame", &mut times), ("our share", &mut work)] {
                     v.sort_by(f32::total_cmp);
-                    println!("{n}: {} frames, typical {:.1} ms, slowest 1% {:.1} ms, worst {:.1} ms", v.len(), v[v.len() / 2], v[v.len() * 99 / 100], v[v.len() - 1]);
+                    println!("{n}: {} frames, typical {:.1} ms, slowest 5% {:.1} ms, slowest 1% {:.1} ms, worst {:.1} ms", v.len(), v[v.len() / 2], v[v.len() * 95 / 100], v[v.len() * 99 / 100], v[v.len() - 1]);
                 }
+                println!("size {}x{}", screen_width() * screen_dpi_scale(), screen_height() * screen_dpi_scale());
                 return;
-            } }
+            }
         }
+        let started = get_time();
         let typing = !entry.is_empty();
         let mut inp = Input::default();
         if typing {
@@ -169,13 +172,13 @@ async fn main() {
             acc += dt * PACE * speed as f64 / 100.0;
             while acc >= DT {
                 acc -= DT;
-                if sim.phase == Phase::Attract { let i = sim.autopilot(); sim.step(&i); } else { sim.step(&inp); }
+                if sim.phase == Phase::Attract || perf { let i = sim.autopilot(); sim.step(&i); } else { sim.step(&inp); }
                 inp.nudge = None;
             }
         }
         let quiet = sim.phase == Phase::Attract;
         for f in std::mem::take(&mut sim.fx) {
-            match f { Fx::Snd(s, v) => if !quiet { snd.play(s, v) }, Fx::Say(l) => if !quiet { maw.request(l, get_time()) }, Fx::Spark(p, c, n) => gfx.fx(p, c, n) }
+            match f { Fx::Snd(s, v) => if !quiet { snd.play(s, if perf { v * 0.01 } else { v }) }, Fx::Say(l) => if !quiet { maw.request(l, get_time()) }, Fx::Spark(p, c, n) => gfx.fx(p, c, n) }
         }
         maw.update(get_time(), snd.muted);
         if sim.phase == Phase::Over && !handled_over {
@@ -221,6 +224,8 @@ async fn main() {
             get_screen_data().export_png(path);
             return;
         }
+        work.push(((get_time() - started) * 1000.0) as f32);
+        if !perf { work.clear(); }
         next_frame().await;
     }
 }

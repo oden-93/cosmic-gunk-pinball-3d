@@ -86,7 +86,19 @@ impl MeshB {
             }
         }
     }
-    fn draw(self) { draw_mesh(&Mesh { vertices: self.v, indices: self.i, texture: None }); }
+    fn draw(self) { for m in self.split() { draw_mesh(&m); } }
+    /// Cut into meshes that each fit one draw call.
+    fn split(self) -> Vec<Mesh> {
+        if self.v.len() < MAX_V && self.i.len() < MAX_I { return vec![Mesh { vertices: self.v, indices: self.i, texture: None }]; }
+        let mut out = vec![];
+        // Under MAX_V corners per piece, so neither limit can be passed.
+        for ch in self.i.chunks((MAX_V - 1) / 3 * 3) {
+            let mut map = vec![u16::MAX; self.v.len()]; let mut q = MeshB::default();
+            for &i in ch { let k = &mut map[i as usize]; if *k == u16::MAX { *k = q.v.len() as u16; q.v.push(self.v[i as usize]); } q.i.push(*k); }
+            out.push(Mesh { vertices: q.v, indices: q.i, texture: None });
+        }
+        out
+    }
 }
 /// Outline of a tapered capsule, counter-clockwise.
 fn taper(a: V2, b: V2, r1: f64, r2: f64, n: usize) -> Vec<V2> {
@@ -131,7 +143,24 @@ impl MeshB {
 }
 struct Splat { p: V2, r: f64, c: Rgb, t: f32, seed: usize }
 struct Spark { p: Vec3, v: Vec3, c: Rgb, t: f32 }
-pub struct Renderer { field: Texture2D, glow: Texture2D, solid: Vec<Mesh>, ramp: Mesh, sparks: Vec<Spark>, splats: Vec<Splat>, trail: Vec<(V2, f32)>, pub font: Option<Font>, big: Option<Font>, cam: Option<((i32, i32), Vec3, Vec3)> }
+pub struct Renderer { field: Texture2D, glow: Texture2D, solid: Vec<Mesh>, ramp: Vec<Mesh>, sparks: Vec<Spark>, splats: Vec<Splat>, trail: Vec<(V2, f32)>, pub font: Option<Font>, big: Option<Font>, later: std::cell::RefCell<Option<Vec<Words>>>, cam: Option<((i32, i32), Vec3, Vec3)> }
+
+/// Most vertices and indices in one draw call. The graphics library reserves this much memory for every
+/// draw call in a frame, so large values cost gigabytes.
+pub const MAX_V: usize = 12000;
+pub const MAX_I: usize = 24000;
+/// The only sizes letters are drawn at, in screen pixels; everything else is scaled from these. Each new size
+/// or letter re-uploads the whole letter sheet and stalls the game, so they are all prepared at startup.
+const FACES: [f32; 5] = [24.0, 40.0, 64.0, 96.0, 168.0];
+const BIG_FACES: [f32; 2] = [72.0, 168.0];
+/// Font size and scale that give text of this size from the nearest prepared letters.
+fn face(size: f32, faces: &[f32]) -> (u16, f32) {
+    let k = screen_dpi_scale();
+    let px = faces.iter().copied().find(|f| *f >= size * k * 0.95).unwrap_or(faces[faces.len() - 1]);
+    let f = (px / k).round().max(1.0);
+    (f as u16, size / f)
+}
+type Words = (String, f32, f32, f32, Color);
 
 const STEEL: Rgb = [0.70, 0.68, 0.52];
 const BONE: Rgb = [0.90, 0.85, 0.64];
@@ -149,10 +178,10 @@ impl Renderer {
         let glow = Texture2D::from_rgba8(64, 64, &g);
         glow.set_filter(FilterMode::Linear);
         let (solid, ramp) = Self::build(&sim.table);
-        Renderer { field, glow, solid, ramp, sparks: vec![], splats: vec![], trail: vec![], big: heavy.and_then(|b| load_ttf_font_from_bytes(&b).ok()), font: bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()), cam: None }
+        Renderer { field, glow, solid, ramp, sparks: vec![], splats: vec![], trail: vec![], big: heavy.and_then(|b| load_ttf_font_from_bytes(&b).ok()), font: bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()), later: Default::default(), cam: None }
     }
 
-    fn build(t: &Table) -> (Vec<Mesh>, Mesh) {
+    fn build(t: &Table) -> (Vec<Mesh>, Vec<Mesh>) {
         let mut m = MeshB::default();
         for c in &t.cols {
             if let Shape::Seg { a, b, r } = c.shape {
@@ -248,7 +277,7 @@ impl Renderer {
             for &i in ch { let k = *map.entry(i).or_insert_with(|| { q.v.push(m.v[i as usize]); q.v.len() as u16 - 1 }); q.i.push(k); }
             out.push(Mesh { vertices: q.v, indices: q.i, texture: None });
         }
-        (out, Mesh { vertices: r.v, indices: r.i, texture: None })
+        (out, r.split())
     }
 
     pub fn fx(&mut self, p: V2, c: Rgb, n: u32) {
@@ -412,35 +441,45 @@ impl Renderer {
         debug_assert!(d.v.len() < 30000 && gobs.v.len() < 30000, "{} {}", d.v.len(), gobs.v.len());
         d.draw();
         gobs.draw();
-        draw_mesh(&self.ramp);
+        for m in &self.ramp { draw_mesh(m); }
         set_default_camera();
     }
 
     pub fn text(&self, s: &str, x: f32, y: f32, size: f32, c: Color) {
-        // Rasterise at device pixels so text stays crisp on high-DPI screens.
-        let k = screen_dpi_scale();
-        draw_text_ex(s, x, y, TextParams { font: self.font.as_ref(), font_size: (size * k).round().max(4.0) as u16, font_scale: 1.0 / k, color: c, ..Default::default() });
+        if let Some(q) = self.later.borrow_mut().as_mut() { q.push((s.to_string(), x, y, size, c)); return; }
+        let (font_size, font_scale) = face(size, &FACES);
+        draw_text_ex(s, x, y, TextParams { font: self.font.as_ref(), font_size, font_scale, color: c, ..Default::default() });
     }
     /// The maw's words, bursting out of it and trembling. The letters are always rasterised at one size and
     /// scaled: a new size every frame would rebuild the whole glyph texture each time and stall the game.
     pub fn shout(&self, s: &str, cx: f32, y: f32, u: f32, t: f32) {
-        const PX: u16 = 120;
-        let full = measure_text(s, self.big.as_ref(), PX, 1.0).width / PX as f32;
+        let wide = |px: u16| measure_text(s, self.big.as_ref(), px, 1.0).width / px as f32;
+        // Pick the letters by the settled size, not the animated one, so they do not switch mid-word.
+        let (px, _) = face((8.6 * u).min(57.0 * u / wide(face(8.6 * u, &BIG_FACES).0).max(0.01)), &BIG_FACES);
+        let full = wide(px);
         let size = (8.6 * u).min(57.0 * u / full.max(0.01)) * (0.6 + 0.4 * (t * 9.0).min(1.0));
         let shake = 0.35 * u * (1.0 - t); let a = ((1.0 - t) * 4.0).min(1.0);
         let (x, y) = (cx - full * size / 2.0 + rand::gen_range(-shake, shake), y + rand::gen_range(-shake, shake));
-        let put = |x: f32, y: f32, c: Color| { draw_text_ex(s, x, y, TextParams { font: self.big.as_ref(), font_size: PX, font_scale: size / PX as f32, color: c, ..Default::default() }); };
+        let put = |x: f32, y: f32, c: Color| { draw_text_ex(s, x, y, TextParams { font: self.big.as_ref(), font_size: px, font_scale: size / px as f32, color: c, ..Default::default() }); };
         for i in 0..10 { let r = i as f32 * 0.628; put(x + r.cos() * size * 0.05, y + r.sin() * size * 0.05 + size * 0.02, Color::new(0.06, 0.16, 0.0, a)); }
         put(x, y, Color::new(1.0, 0.16 + 0.5 * t, 0.10, a));
     }
-    /// Draw every letter the maw uses once, invisibly, so its first words do not stall either.
+    /// Prepare every letter the game uses, so none has to be made during play.
     pub fn warm_up(&self) {
-        let all: String = crate::voice::LINES.iter().map(|l| l.text()).collect();
-        self.shout(&all, -9000.0, -9000.0, 1.0, 0.5);
+        let k = screen_dpi_scale();
+        let px = |f: f32| ((f / k).round().max(1.0) * k).ceil() as u16;
+        let ascii: Vec<char> = (' '..='~').collect();
+        // The heavy font only ever draws capitals: the logo and the voice lines.
+        let caps: Vec<char> = ascii.iter().copied().filter(|c| !c.is_ascii_lowercase()).collect();
+        if let Some(f) = &self.font { for &p in &FACES { f.populate_font_cache(&ascii, px(p)); } }
+        if let Some(f) = &self.big { for &p in &BIG_FACES { f.populate_font_cache(&caps, px(p)); } }
+        // Drawing one letter sends each finished sheet to the graphics chip.
+        self.text("A", -9000.0, -9000.0, 10.0, WHITE);
+        self.heavy("A", -9000.0, -9000.0, 10.0, WHITE);
     }
     fn heavy(&self, s: &str, x: f32, y: f32, size: f32, c: Color) {
-        let k = screen_dpi_scale();
-        let put = |x: f32, y: f32, c: Color| { draw_text_ex(s, x, y, TextParams { font: self.big.as_ref(), font_size: (size * k).round().max(4.0) as u16, font_scale: 1.0 / k, color: c, ..Default::default() }); };
+        let (font_size, font_scale) = face(size, &BIG_FACES);
+        let put = |x: f32, y: f32, c: Color| { draw_text_ex(s, x, y, TextParams { font: self.big.as_ref(), font_size, font_scale, color: c, ..Default::default() }); };
         for i in 0..10 { let a = i as f32 * 0.628; put(x + a.cos() * size * 0.05, y + a.sin() * size * 0.05 + size * 0.02, Color::new(0.06, 0.16, 0.0, c.a)); }
         put(x, y, c);
     }
@@ -456,7 +495,7 @@ impl Renderer {
             draw_circle(cx - r * 0.3, y + l - r * 0.1, r * 0.24, Color::new(0.95, 1.0, 0.75, 0.9));
         }
     }
-    pub fn width(&self, s: &str, size: f32) -> f32 { let k = screen_dpi_scale(); measure_text(s, self.font.as_ref(), (size * k).round().max(4.0) as u16, 1.0 / k).width }
+    pub fn width(&self, s: &str, size: f32) -> f32 { let (f, k) = face(size, &FACES); measure_text(s, self.font.as_ref(), f, k).width }
     pub fn center(&self, s: &str, cx: f32, y: f32, size: f32, c: Color) { self.text(s, cx - self.width(s, size) / 2.0, y, size, c); }
     fn wrap(&self, s: &str, x: f32, y: f32, w: f32, size: f32, c: Color) {
         let mut line = String::new(); let mut y = y;
@@ -468,6 +507,8 @@ impl Renderer {
     }
 
     pub fn panel(&self, s: &Sim, (x, y, w, h): (f32, f32, f32, f32), scores: &[(String, u64)], music: bool, muted: bool, voice: bool) {
+        // Hold the words back and draw them together at the end: every switch between shapes and text is a draw call.
+        *self.later.borrow_mut() = Some(vec![]);
         let u = h / 100.0;
         let gold = Color::new(1.0, 0.85, 0.35, 1.0); let cy = Color::new(0.66, 1.0, 0.25, 1.0); let dim = Color::new(0.80, 0.66, 0.80, 1.0);
         draw_rectangle(x, y, w, h, Color::new(0.085, 0.03, 0.10, 1.0));
@@ -487,7 +528,7 @@ impl Renderer {
         };
         let cx = x + w / 2.0;
         self.drips(x, y, w, u, 4.5, t, 5);
-        let ls = 8.0 * u * ((w - 6.5 * u) / measure_text("COSMIC GUNK", self.big.as_ref(), 100, 8.0 * u / 100.0).width).min(1.15);
+        let ls = 8.0 * u * ((w - 6.5 * u) / { let (f, k) = face(8.0 * u, &BIG_FACES); measure_text("COSMIC GUNK", self.big.as_ref(), f, k).width }).min(1.15);
         self.heavy("COSMIC GUNK", x + 2.9 * u, y + 12.4 * u, ls, Color::new(0.62, 1.0, 0.12, 1.0));
         self.heavy("PINBALL 3D", x + 2.8 * u, y + 19.2 * u, 6.2 * u, Color::new(1.0, 0.36, 0.42, 1.0));
         self.text(concat!("v", env!("CARGO_PKG_VERSION")), x + 30.6 * u, y + 18.8 * u, 2.2 * u, dim);
@@ -546,6 +587,8 @@ impl Renderer {
         for (i, t) in ["Flippers: Z and /  (or left and right arrows)".to_string(), "Nudge: X, . and up arrow     Pause: F3".into(), "New game: F2   Full screen: F4   Speed: - +".into(), format!("Music (M): {}   Sound (S): {}   Voice (V): {}", onoff(music && !muted), onoff(!muted), onoff(voice && !muted))].iter().enumerate() {
             self.text(t, x + 3.0 * u, y + (89.8 + 2.9 * i as f32) * u, 2.05 * u, dim);
         }
+        let words = self.later.borrow_mut().take().unwrap_or_default();
+        for (s, x, y, size, c) in words { self.text(&s, x, y, size, c); }
     }
 }
 
