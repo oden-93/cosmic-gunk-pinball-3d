@@ -143,7 +143,7 @@ impl MeshB {
 }
 struct Splat { p: V2, r: f64, c: Rgb, t: f32, seed: usize }
 struct Spark { p: Vec3, v: Vec3, c: Rgb, t: f32 }
-pub struct Renderer { field: Texture2D, glow: Texture2D, solid: Vec<Mesh>, ramp: Vec<Mesh>, sparks: Vec<Spark>, splats: Vec<Splat>, trail: Vec<(V2, f32)>, pub font: Option<Font>, big: Option<Font>, later: std::cell::RefCell<Option<Vec<Words>>>, cam: Option<((i32, i32), Vec3, Vec3)> }
+pub struct Renderer { field: Texture2D, glow: Texture2D, solid: Vec<Mesh>, ramp: Vec<Mesh>, sparks: Vec<Spark>, splats: Vec<Splat>, trail: Vec<(V2, f32)>, pub font: Option<Font>, big: Option<Font>, later: std::cell::RefCell<Option<Vec<Words>>>, /** Seconds into a gunknado, and whether it may spin the table. */ pub storm: Option<(f32, bool)>, cam: Option<((i32, i32), Vec3, Vec3)> }
 
 /// Most vertices and indices in one draw call. The graphics library reserves this much memory for every
 /// draw call in a frame, so large values cost gigabytes.
@@ -178,7 +178,7 @@ impl Renderer {
         let glow = Texture2D::from_rgba8(64, 64, &g);
         glow.set_filter(FilterMode::Linear);
         let (solid, ramp) = Self::build(&sim.table);
-        Renderer { field, glow, solid, ramp, sparks: vec![], splats: vec![], trail: vec![], big: heavy.and_then(|b| load_ttf_font_from_bytes(&b).ok()), font: bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()), later: Default::default(), cam: None }
+        Renderer { field, glow, solid, ramp, sparks: vec![], splats: vec![], trail: vec![], big: heavy.and_then(|b| load_ttf_font_from_bytes(&b).ok()), font: bytes.and_then(|b| load_ttf_font_from_bytes(&b).ok()), later: Default::default(), storm: None, cam: None }
     }
 
     fn build(t: &Table) -> (Vec<Mesh>, Vec<Mesh>) {
@@ -314,7 +314,17 @@ impl Renderer {
         let dpi = screen_dpi_scale();
         let vp = ((x * dpi) as i32, ((screen_height() - y - h) * dpi) as i32, (w * dpi) as i32, (h * dpi) as i32);
         let (pos, tgt) = self.fit(vp.2, vp.3);
-        let sh = vec3(-s.shake.x as f32, -s.shake.y as f32, 0.0);
+        let mut sh = vec3(-s.shake.x as f32, -s.shake.y as f32, 0.0);
+        let mut pos = pos;
+        if let Some((t, spin)) = self.storm {
+            let a = storm_shake(t) * if spin { 0.45 } else { 0.12 };
+            sh += vec3((t * 61.0).sin() * a, (t * 47.0).cos() * a, 0.0);
+            if spin { // circle the table, backing off so its corners stay in view, and stop exactly where we started
+                let k = ((t - 0.9) / 2.7).clamp(0.0, 1.0); let turn = k * k * k * (k * (k * 6.0 - 15.0) + 10.0) * std::f32::consts::TAU * 2.0;
+                let back = 1.0 + 0.6 * (k * std::f32::consts::PI).sin().max(0.0).powf(0.6);
+                pos = tgt + Quat::from_rotation_z(turn) * (pos - tgt) * back;
+            }
+        }
         set_camera(&Camera3D { position: pos + sh, target: tgt + sh, up: Vec3::Z, fovy: FOV, aspect: Some(w / h), viewport: Some(vp), z_near: 10.0, z_far: 300.0, ..Default::default() });
         // Playfield.
         let (y0, y1) = (-2.0f32, paint::TEX_H as f32 - 2.0);
@@ -450,7 +460,27 @@ impl Renderer {
         d.draw();
         gobs.draw();
         for m in &self.ramp { draw_mesh(m); }
+        if let Some((t, _)) = self.storm { funnel(t); }
         set_default_camera();
+    }
+
+    /// Gunk slapping onto the glass. It slides away before play resumes, so it never hides the ball.
+    pub fn splatter(&self, t: f32, w: f32, h: f32) {
+        let u = h / 100.0; let slide = (t - 3.0).max(0.0);
+        for i in 0..38 {
+            let hit = 0.75 + 2.1 * rnd(i, 41) as f32; if t < hit { continue; }
+            let r = (1.6 + 5.2 * (rnd(i, 42) as f32).powi(2)) * u * ((t - hit) / 0.07).min(1.0);
+            let (x, y0) = (rnd(i, 43) as f32 * w, rnd(i, 44) as f32 * h * 0.95);
+            let y = y0 + (t - hit) * 2.5 * u + slide * slide * (1.1 + rnd(i, 45) as f32) * h; if y - 3.0 * r > h { continue; }
+            let run = r * (0.6 + (t - hit) * (0.7 + rnd(i, 46) as f32)) + (slide * h * 0.2).min(r * 2.2);
+            for (g, c) in [(0.20 * u, Color::new(0.10, 0.30, 0.01, 0.95)), (0.0, Color::new(0.40, 0.88, 0.08, 0.97))] {
+                draw_circle(x, y, r + g, c);
+                for j in 0..7 { let a = j as f32 * 0.8976 + i as f32; let d = r * (0.85 + 0.65 * rnd(i * 9 + j, 47) as f32); draw_circle(x + a.cos() * d, y + a.sin() * d, r * (0.18 + 0.24 * rnd(i * 9 + j, 48) as f32) + g, c); }
+                // The smear it leaves, narrowing to nothing at the top.
+                let b = r * 0.5 + g; draw_triangle(vec2(x - b, y), vec2(x + b, y), vec2(x, y - run - r * 0.9 - g), c);
+            }
+            draw_circle(x - r * 0.35, y - r * 0.35, r * 0.2, Color::new(0.92, 1.0, 0.70, 0.9));
+        }
     }
 
     pub fn text(&self, s: &str, x: f32, y: f32, size: f32, c: Color) {
@@ -529,7 +559,7 @@ impl Renderer {
         self.center(s, cx, y, size * (w / self.width(s, size).max(1.0)).min(1.0), c);
     }
 
-    pub fn panel(&self, s: &Sim, (x, y, w, h): (f32, f32, f32, f32), scores: &[(String, u64)], music: bool, muted: bool, voice: bool) {
+    pub fn panel(&self, s: &Sim, (x, y, w, h): (f32, f32, f32, f32), scores: &[(String, u64)], music: bool, muted: bool, voice: bool, spin: bool) {
         // Hold the words back and draw them together at the end: every switch between shapes and text is a draw call.
         *self.later.borrow_mut() = Some(vec![]);
         let u = h / 100.0;
@@ -631,12 +661,40 @@ impl Renderer {
         self.text(&head, x + 4.0 * u, y + 76.3 * u, 3.2 * u, gold);
         self.fit_text(&body, (x + 4.0 * u, y + 77.8 * u, w - 8.0 * u, 7.2 * u), 3.0 * u, WHITE);
         let onoff = |b: bool| if b { "on" } else { "off" };
-        for (i, t) in ["Flippers: Z and /  (or left and right arrows)".to_string(), "Nudge: X, . and up arrow     Pause: F3".into(), "New game: F2   Full screen: F4   Speed: - +".into(), format!("Music (M): {}   Sound (S): {}   Voice (V): {}", onoff(music && !muted), onoff(!muted), onoff(voice && !muted))].iter().enumerate() {
+        for (i, t) in ["Flippers: Z and /  (or left and right arrows)".to_string(), format!("Nudge: X . up arrow  Pause: F3  Spin (G): {}", onoff(spin)), "New game: F2   Full screen: F4   Speed: - +".into(), format!("Music (M): {}   Sound (S): {}   Voice (V): {}", onoff(music && !muted), onoff(!muted), onoff(voice && !muted))].iter().enumerate() {
             self.text(t, x + 3.0 * u, y + (89.8 + 2.9 * i as f32) * u, 2.05 * u, dim);
         }
         let words = self.later.borrow_mut().take().unwrap_or_default();
         for (s, x, y, size, c) in words { self.text(&s, x, y, size, c); }
     }
+}
+
+/// How long a gunknado stops play, in seconds.
+pub const STORM: f32 = 4.2;
+/// Shaking builds up, holds, and dies away.
+pub fn storm_shake(t: f32) -> f32 { (t / 0.9).clamp(0.0, 1.0).powi(2) * ((3.8 - t) / 0.6).clamp(0.0, 1.0) }
+
+/// The twister itself: gobs and streaks of gunk whirling up from the middle of the table.
+fn funnel(t: f32) {
+    let k = ((t - 0.5) / 0.8).clamp(0.0, 1.0) * ((3.9 - t) / 0.7).clamp(0.0, 1.0); if k <= 0.0 { return; }
+    let at = |h: f32, a: f32, spread: f32| {
+        let r = (0.7 + 8.5 * h.powf(1.4)) * k * spread; let sway = vec2((t * 2.3 + h * 2.0).sin(), (t * 1.7 + h * 2.5).cos()) * 1.6 * h;
+        vec3(9.5 + sway.x + a.cos() * r, 16.0 + sway.y + a.sin() * r, 0.3 + 15.0 * h * k)
+    };
+    let mut g = MeshB::default();
+    for i in 0..190 {
+        let h = (rnd(i, 31) as f32 + t * (0.25 + 0.25 * rnd(i, 32) as f32)).fract(); let a = rnd(i, 33) as f32 * 6.283 + t * (11.0 - 6.0 * h);
+        let p = at(h, a, 0.85 + 0.5 * rnd(i, 34) as f32); let r = (0.10 + 0.34 * rnd(i, 35) * rnd(i, 35)) * k as f64; let c = if i % 5 == 0 { [0.72, 0.95, 0.15] } else { SLIME };
+        g.lathe(v2(p.x as f64, p.y as f64), &[(0.0, p.z as f64 - r, c), (r, p.z as f64, c), (r * 0.7, p.z as f64 + r * 0.7, c), (0.0, p.z as f64 + r, [0.9, 1.0, 0.6])], 7, 0.2);
+    }
+    g.draw();
+    let mut m = MeshB::default();
+    for band in 0..6 { for i in 0..44 {
+        let p = |i: usize, up: f32| { let h = i as f32 / 44.0; at((h + up).min(1.05), band as f32 * 1.047 + h * 7.0 + t * 9.0, 1.0) };
+        let c = |i: usize| { let h = i as f32 / 44.0; Color::new(0.30 + 0.25 * h, 0.85, 0.10, 0.72 * k * (1.0 - h * 0.6)) };
+        m.quad_c([p(i, 0.0), p(i + 1, 0.0), p(i + 1, 0.11), p(i, 0.11)], [c(i), c(i + 1), c(i + 1), c(i)]);
+    } }
+    m.draw();
 }
 
 /// The long wet tongue in the drain. It coils round a ball it has caught.

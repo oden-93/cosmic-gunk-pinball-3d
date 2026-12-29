@@ -41,10 +41,11 @@ pub enum Snd {
     GameOver,
     Reflex,
     Pop,
+    Storm,
 }
 
 /// Every sound, in declaration order, so `ALL[s as usize] == s`.
-const ALL: [Snd; 25] = [
+const ALL: [Snd; 26] = [
     Snd::FlipUp,
     Snd::FlipDown,
     Snd::Bumper,
@@ -70,6 +71,7 @@ const ALL: [Snd; 25] = [
     Snd::GameOver,
     Snd::Reflex,
     Snd::Pop,
+    Snd::Storm,
 ];
 
 // ---------------------------------------------------------------- playback
@@ -775,6 +777,20 @@ fn gunk(s: Snd, seed: u32) -> Vec<f32> {
             b.burp(1.62, 0.66, 70.0, 1.3);
             b.finish(0.22)
         }
+        // A wet tornado: a rumble that climbs, gusts swinging past, and gobs slapping into everything.
+        Snd::Storm => {
+            let mut b = start(4.3);
+            b.noise(0.0, 4.0, 0.55, 1.9, 35.0, 170.0);
+            for i in 0..11 {
+                let at = 0.15 + i as f32 * 0.31; let swell = (at / 1.2).min(1.0) * (1.0 - (at - 2.6).max(0.0) / 1.4);
+                b.squish(at, 0.55, 0.85 * swell, 260.0 + 60.0 * i as f32, 900.0 - 40.0 * (i % 4) as f32, 0.30);
+                b.noise(at, 0.50, 0.40 * swell, 0.22, 180.0, 1100.0);
+            }
+            for i in 0..13 { let k = i as f32; b.splat(0.95 + 0.19 * k + 0.07 * (k * 2.4).sin(), 0.8); }
+            b.gurgle(1.0, 2.4, 34, 300.0, 1900.0, 0.35);
+            b.burp(3.45, 0.60, 58.0, 1.1);
+            b.finish(0.22)
+        }
         // Bubbles boiling upward, then a cheerful little burp.
         Snd::ExtraBall => {
             let mut b = start(1.25);
@@ -991,7 +1007,7 @@ mod tests {
         for (i, s) in ALL.iter().enumerate() {
             assert_eq!(i, *s as usize);
         }
-        assert_eq!(ALL.len(), Snd::Pop as usize + 1);
+        assert_eq!(ALL.len(), Snd::Storm as usize + 1);
     }
 
     #[test]

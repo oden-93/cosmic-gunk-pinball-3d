@@ -76,7 +76,7 @@ pub enum Ball { Free, Ramp { s: f64, v: f64, scored: bool }, Held { sink: Sink, 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase { Attract, Play, BonusCount { t: f64, total: u64 }, Over }
 #[derive(Clone, Copy, Debug)]
-pub enum Fx { Snd(Snd, f32), Say(Line), Spark(V2, [f32; 3], u32) }
+pub enum Fx { Snd(Snd, f32), Say(Line), Spark(V2, [f32; 3], u32), /** Something awesome happened: stop the table and unleash the gunk. */ Storm }
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Input { pub flip: [bool; 2], pub plunge: bool, /** One-shot nudge direction. */ pub nudge: Option<V2> }
@@ -91,6 +91,8 @@ pub struct Sim {
     pub tongue: V2, pub tongue_z: f64,
     /// Launch bumper hits and time during the current visit to their nest.
     nest: u32, nest_t: f64,
+    /// No gunknado before this time.
+    calm_until: f64,
     /// Seconds the current ball has been in play.
     ball_t: f64,
     pub flip_a: [f64; 2], pub flip_w: [f64; 2],
@@ -145,7 +147,7 @@ impl Sim {
     pub fn new(seed: u64) -> Sim {
         Sim {
             table: Table::new(), pos: v2(LANE_X, PLUNGER_Y + BALL_R), vel: v2(0.0, 0.0), z: 0.0, spin: 0.0, ball: Ball::Free,
-            tongue: v2(MAW.x, 1.6), tongue_z: 0.5, nest: 0, nest_t: 0.0, ball_t: 0.0,
+            tongue: v2(MAW.x, 1.6), tongue_z: 0.5, nest: 0, nest_t: 0.0, calm_until: 0.0, ball_t: 0.0,
             flip_a: [FLIP_REST; 2], flip_w: [0.0; 2], plunger: 0.0, flag_a: [0.0; 2], flag_w: [0.0; 2], drops: [true; 3], drop_reset: 0.0,
             mult: 0, mult_t: 0.0, flash: Flash::default(), tilt: 0.0, tilted: false, shake: v2(0.0, 0.0), save_t: 0.0, launched: false,
             skill: None, skill_t: 0.0, post_t: 0.0, well_t: 0.0, lv_t: [0.0; 2], hyper_t: 0.0, phase: Phase::Attract, players: vec![Player::new()], cur: 0,
@@ -209,6 +211,17 @@ impl Sim {
         self.pm().extra += 1; self.stat("extra ball"); self.shout(Line::TardoMode); self.snd(Snd::ExtraBall, 0.9); self.say(why);
     }
 
+    /// The biggest celebration there is. Saved for rare feats and never twice in quick succession, in which case
+    /// it returns false. Whoever draws the game freezes play while it lasts, and ball save covers the restart.
+    fn gunknado(&mut self) -> bool {
+        if self.tilted || self.phase != Phase::Play || self.time < self.calm_until { return false; }
+        self.calm_until = self.time + 45.0 * PACE;
+        self.save_t = self.save_t.max(6.0 * PACE);
+        self.stat("gunknado"); self.fx.push(Fx::Storm); self.snd(Snd::Storm, 1.0); self.shout(Line::Gunknado);
+        self.award(50_000);
+        true
+    }
+
     // ---------------------------------------------------------------- missions
     pub fn offer(&self, i: usize) -> (usize, usize) { (RANK_TIER[self.p().rank], i) }
     fn count(&mut self, k: Kind, n: u32) {
@@ -228,14 +241,14 @@ impl Sim {
         self.stat("mission done");
         self.award(m.points);
         self.snd(Snd::MissionDone, 0.9);
-        let l = if self.rand() < 0.5 { Line::SickoMode } else { Line::Nasty }; self.shout(l);
+        let l = [Line::SickoMode, Line::Nasty, Line::YeeBoi][(self.rand() * 3.0) as usize % 3]; self.shout(l);
         self.say(format!("Mission complete! {}", commas(m.points * MULTS[self.mult])));
         self.pm().prog += m.prog;
         if self.p().prog >= PROG_NEEDED && self.p().rank < RANKS.len() - 1 {
             self.pm().prog -= PROG_NEEDED;
             self.pm().rank += 1;
             let r = self.p().rank;
-            self.stat("promotion"); self.shout(Line::YeeBoi);
+            self.stat("promotion"); if !self.gunknado() { self.shout(Line::YeeBoi); }
             self.snd(Snd::RankUp, 1.0);
             self.say(format!("Promotion to {}!", RANKS[r]));
         } else { let p = self.p().prog.min(PROG_NEEDED); self.pm().prog = p; }
@@ -399,14 +412,14 @@ impl Sim {
                     let l = self.p().hyper; self.pm().hyper = (l + 1) % 5; self.hyper_t = 60.0;
                     match l {
                         0 => { self.award(10_000); self.say("Hyperspace bonus: 10,000"); }
-                        1 => { self.shout(Line::RedGold); let j = self.p().jackpot; self.award(j); self.pm().jackpot = 20_000; self.say(format!("Jackpot! {}", commas(j * MULTS[self.mult]))); self.snd(Snd::MissionDone, 0.8); }
+                        1 => { if !self.gunknado() { self.shout(Line::RedGold); } let j = self.p().jackpot; self.award(j); self.pm().jackpot = 20_000; self.say(format!("Jackpot! {}", commas(j * MULTS[self.mult]))); self.snd(Snd::MissionDone, 0.8); }
                         2 => { self.post_t = 60.0 * PACE; self.say("Center post raised for 60 seconds"); }
                         3 => { self.well_t = 45.0; self.say("Gravity well open"); }
                         _ => if !self.p().hyper_extra { self.pm().hyper_extra = true; self.extra_ball("Hyperspace: extra ball"); } else { self.award(150_000); self.say("Hyperspace bonus: 150,000"); }
                     }
                 }
             }
-            Sink::Well => { self.stat("gravity well"); self.shout(Line::TripularNicholas); hold = 1.6; self.award(150_000); self.say("Gravity well: 150,000"); self.well_t = 0.0; self.count(Well, 1); }
+            Sink::Well => { self.stat("gravity well"); if !self.gunknado() { self.shout(Line::TripularNicholas); } hold = 1.6; self.award(150_000); self.say("Gravity well: 150,000"); self.well_t = 0.0; self.count(Well, 1); }
         }
         self.ball = Ball::Held { sink: s, t: hold };
     }
@@ -832,7 +845,7 @@ mod tests {
         println!("mean ball {:.0}s, scores min {} median {} max {}", secs / 120.0, scores[0], scores[20], scores[39]);
         for (k, v) in &all { println!("{k:20} {:.2}/game", *v as f64 / 40.0); }
         assert!(!all.contains_key("ESCAPED"));
-        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice TripularNicholas", "voice DougieDee", "voice Peener", "voice GnarGar", "voice SickoMode", "voice FunkyButtluvin", "voice LeapingLizards", "voice HolyConnoli", "voice Frick", "voice TwoTwos", "voice RipIt", "voice Ligma", "voice BushLeague", "voice LickYou", "voice WhyWePlay", "tongue grab", "tongue ready", "tongue save"] {
+        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice TripularNicholas", "voice DougieDee", "voice Peener", "voice GnarGar", "voice SickoMode", "voice FunkyButtluvin", "voice LeapingLizards", "voice HolyConnoli", "voice Frick", "voice TwoTwos", "voice RipIt", "voice Ligma", "voice BushLeague", "voice LickYou", "voice WhyWePlay", "voice YeeBoi", "voice Gunknado", "tongue grab", "tongue ready", "tongue save"] {
             assert!(all.contains_key(k), "feature never reached: {k}");
         }
         assert!(all.get("stuck").copied().unwrap_or(0) < 20, "ball sticks too often");
@@ -1017,7 +1030,11 @@ mod tests {
             for _ in 0..8 { assert!(matches!(s.p().mission, MState::Active { .. })); s.count(Attack, 1); }
             assert_eq!(s.p().mission, MState::None);
         }
-        assert_eq!(s.p().rank, 1); assert!(s.stats.contains_key("voice YeeBoi"));
+        assert_eq!(s.p().rank, 1);
+        assert!(s.stats.contains_key("voice Gunknado") && s.fx.iter().any(|f| matches!(f, Fx::Storm)) && s.save_t > 4.0);
+        // Not again straight away, never after a tilt, and never in the demo.
+        assert!(!s.gunknado()); s.time += 60.0; assert!(s.gunknado());
+        s.time += 60.0; s.tilted = true; assert!(!s.gunknado()); s.tilted = false; s.phase = Phase::Attract; assert!(!s.gunknado());
     }
     #[test]
     fn players_alternate_and_extra_ball_repeats() {

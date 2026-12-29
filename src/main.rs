@@ -55,6 +55,13 @@ fn save_speed(v: i32) {
     let _ = std::fs::create_dir_all(p.parent().unwrap());
     let _ = std::fs::write(p, v.to_string());
 }
+/// Whether a gunknado may spin the table. Some people get queasy.
+fn load_spin() -> bool { read_saved(speed_path().with_file_name("spin.txt")).is_none_or(|s| s.trim() != "off") }
+fn save_spin(on: bool) {
+    let p = speed_path().with_file_name("spin.txt");
+    let _ = std::fs::create_dir_all(p.parent().unwrap());
+    let _ = std::fs::write(p, if on { "on" } else { "off" });
+}
 fn save_scores(v: &[(String, u64)]) {
     let p = score_path();
     let _ = std::fs::create_dir_all(p.parent().unwrap());
@@ -113,6 +120,9 @@ async fn main() {
     let (mut times, mut work) = (vec![], vec![]);
     let began = get_time();
     gfx.warm_up();
+    // A gunknado in progress, and how long ago the last one ended (play eases back in after it). --storm <secs> shows one for a picture.
+    let mut storm: Option<f64> = args.iter().position(|a| a == "--storm").and_then(|i| args.get(i + 1)?.parse().ok());
+    let mut since = 9.0; let mut spin = load_spin();
     let mut frames = 0;
     let watcher = macroquad::input::utils::register_input_subscriber(); let mut restart_at = -9.0; let mut bested = false; let mut windowed = (screen_width(), screen_height());
     loop {
@@ -163,7 +173,7 @@ async fn main() {
                 if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) { start = 1; }
                 for (n, k) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4].into_iter().enumerate() { if is_key_pressed(k) { start = n + 1; } }
             }
-            if start > 0 { sim.start_game(start); paused = false; handled_over = false; restart_at = -9.0; bested = false; }
+            if start > 0 { sim.start_game(start); paused = false; handled_over = false; restart_at = -9.0; bested = false; storm = None; since = 9.0; }
             if is_key_pressed(KeyCode::F3) || is_key_pressed(KeyCode::P) || is_key_pressed(KeyCode::Escape) { paused = !paused && sim.phase != Phase::Attract; }
             let up = is_key_pressed(KeyCode::Equal) || is_key_pressed(KeyCode::KpAdd);
             let down = is_key_pressed(KeyCode::Minus) || is_key_pressed(KeyCode::KpSubtract);
@@ -174,6 +184,9 @@ async fn main() {
             if is_key_pressed(KeyCode::M) { let on = !snd.music_on; snd.set_music(on); }
             if is_key_pressed(KeyCode::S) { let m = !snd.muted; snd.set_muted(m); if m { maw.hush(); } }
             if is_key_pressed(KeyCode::V) { maw.on = !maw.on; if !maw.on { maw.hush(); } }
+            if is_key_pressed(KeyCode::G) { spin = !spin; save_spin(spin); sim.say_now(if spin { "Gunknado spin on" } else { "Gunknado spin off" }); }
+            // Impatient players can cut a gunknado short.
+            if is_key_pressed(KeyCode::Enter) && let Some(t) = &mut storm { *t = t.max(3.7); }
             inp.flip = [[KeyCode::Z, KeyCode::Left, KeyCode::LeftShift].iter().any(|&k| is_key_down(k)), [KeyCode::Slash, KeyCode::Right, KeyCode::RightShift].iter().any(|&k| is_key_down(k))];
             inp.plunge = is_key_down(KeyCode::Space) || is_key_down(KeyCode::Down);
             if is_key_pressed(KeyCode::X) { inp.nudge = Some(v2(1.0, 0.25)); }
@@ -190,11 +203,20 @@ async fn main() {
         let mut away = Away(false); macroquad::input::utils::repeat_all_miniquad_input(&mut away, watcher);
         if away.0 && !perf && matches!(sim.phase, Phase::Play | Phase::BonusCount { .. }) { paused = true; }
         if !paused && shot.is_none() {
-            acc += dt * PACE * speed as f64 / 100.0;
+            if let Some(t) = &mut storm {
+                *t += dt;
+                if (0.8..3.0).contains(t) && frames % 4 == 0 { gfx.fx(v2(rand::gen_range(2.0, 16.0), rand::gen_range(8.0, 32.0)), [0.36, 0.80, 0.08], 3); }
+                if *t >= render::STORM as f64 { storm = None; since = 0.0; }
+            } else {
+                // Play stands still during a gunknado, then picks up from slow motion so the ball is easy to find again.
+                since += dt;
+                acc += dt * PACE * speed as f64 / 100.0 * (0.25 + 0.75 * (since / 1.1).min(1.0));
+            }
             while acc >= DT {
                 acc -= DT;
                 if sim.phase == Phase::Attract || perf { let i = sim.autopilot(); sim.step(&i); } else { sim.step(&inp); }
                 inp.nudge = None;
+                if sim.fx.iter().any(|f| matches!(f, Fx::Storm)) { storm = Some(0.0); acc = 0.0; }
             }
         }
         if sim.phase == Phase::Play && !bested && sim.players.len() == 1 && scores.first().is_some_and(|b| sim.p().score > b.1) {
@@ -202,7 +224,7 @@ async fn main() {
         }
         let quiet = sim.phase == Phase::Attract;
         for f in std::mem::take(&mut sim.fx) {
-            match f { Fx::Snd(s, v) => if !quiet { snd.play(s, if perf { v * 0.01 } else { v }) }, Fx::Say(l) => if !quiet { maw.request(l, get_time()) }, Fx::Spark(p, c, n) => gfx.fx(p, c, n) }
+            match f { Fx::Snd(s, v) => if !quiet { snd.play(s, if perf { v * 0.01 } else { v }) }, Fx::Say(l) => if !quiet { maw.request(l, get_time()) }, Fx::Spark(p, c, n) => gfx.fx(p, c, n), Fx::Storm => {} }
         }
         maw.update(get_time(), snd.muted);
         if sim.phase == Phase::Over && !handled_over {
@@ -215,15 +237,19 @@ async fn main() {
         // Layout: keep a fixed shape and centre it in the window.
         clear_background(BLACK);
         let (sw, sh) = (screen_width(), screen_height());
-        let h = sh.min(sw / 1.36); let w = h * 1.36; let (ox, oy) = ((sw - w) / 2.0, (sh - h) / 2.0);
+        let h = sh.min(sw / 1.36); let w = h * 1.36; let (mut ox, mut oy) = ((sw - w) / 2.0, (sh - h) / 2.0);
+        gfx.storm = storm.map(|t| (t as f32, spin));
+        if let Some((t, _)) = gfx.storm { let a = render::storm_shake(t) * h * if spin { 0.010 } else { 0.004 }; ox += (t * 53.0).sin() * a; oy += (t * 67.0).cos() * a; }
         let tw = w * 0.635;
         draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.045, 0.015, 0.055, 1.0));
         for i in 0..130 { let f = |k: f32| ((i as f32 + 1.0) * k).sin().mul_add(43758.5, 0.0).fract().abs(); draw_circle(f(12.98) * sw, f(78.23) * sh, (0.08 + 0.16 * f(3.7)) * h / 100.0, Color::new(0.85, 0.95, 1.0, 0.3 + 0.6 * f(9.1))); }
         gfx.drips(0.0, 0.0, ox + tw, h / 100.0, 13.0, get_time(), 70);
         gfx.table(&sim, (ox, oy, tw, h), dt as f32);
-        gfx.panel(&sim, (ox + tw, oy, w - tw, h), &scores, snd.music_on, snd.muted, maw.on);
+        gfx.panel(&sim, (ox + tw, oy, w - tw, h), &scores, snd.music_on, snd.muted, maw.on, spin);
+        if let Some((t, _)) = gfx.storm { gfx.splatter(t, sw, sh); }
         let u = h / 100.0; let cx = ox + tw / 2.0;
-        if let Some((l, t)) = maw.speaking(get_time()) { let n = if l == voice::Line::YeeBoi { (3 + (t * 28.0) as usize).min(l.text().len()) } else { l.text().len() }; gfx.shout(&l.text()[..n], cx - 1.5 * u, oy + 94.0 * u, u, t); }
+        if let Some((l, t)) = maw.speaking(get_time()).filter(|q| q.0 != voice::Line::Gunknado) { let n = if l == voice::Line::YeeBoi { (3 + (t * 28.0) as usize).min(l.text().len()) } else { l.text().len() }; gfx.shout(&l.text()[..n], cx - 1.5 * u, oy + 94.0 * u, u, t); }
+        if let Some((t, _)) = gfx.storm && t > 0.35 && t < 3.8 { gfx.shout(voice::Line::Gunknado.text(), cx, oy + 52.0 * u, u * 1.12, (t - 0.35) / 3.45); }
         let banner = |title: &str, line: &str, c: Color| {
             draw_rectangle(cx - 34.0 * u, oy + 38.0 * u, 68.0 * u, 19.0 * u, Color::new(0.05, 0.02, 0.06, 0.92));
             draw_rectangle_lines(cx - 34.0 * u, oy + 38.0 * u, 68.0 * u, 19.0 * u, 0.9 * u, Color::new(0.40, 0.86, 0.08, 1.0));

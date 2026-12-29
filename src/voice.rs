@@ -4,11 +4,11 @@ use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Line { GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens }
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens, Gunknado }
 use Line::*;
 
-pub const LINES: [Line; 32] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens];
+pub const LINES: [Line; 33] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens, Gunknado];
 
 impl Line {
     pub fn text(self) -> &'static str {
@@ -17,7 +17,7 @@ impl Line {
             Doogle => "DOOGLE!", MrPoopyButthole => "MR POOPY BUTTHOLE", FeedMe => "FEED ME!", Nasty => "NASTY!", Disgusting => "DISGUSTING!", YeeBoi => "YEEEEEEEEE BOIIIIIIIII!",
             TripularNicholas => "TRIPULAR NICHOLAS!", DougieDee => "DOUGIE DEE!", Peener => "HOLD ONTO YOUR PEENER!", GnarGar => "GNAR GAR!", SickoMode => "SICKO MODE!", FunkyButtluvin => "FUNKY BUTTLUVIN!", LeapingLizards => "LEAPING LIZARDS!", HolyConnoli => "HOLY CONNOLI!", Frick => "FRICK!!",
             TwoTwos => "TWO TWOS MY POO POOS!", RipIt => "RIP IT!", DataCenters => "DATA CENTERS????", Ligma => "LIGMA!", BushLeague => "BUSH LEAGUE!", AfterSchool => "THIS AIN'T NO AFTER SCHOOL SPECIAL!",
-            ThreeThrees => "THREE THREES MY PEE PEES!", LickYou => "LET ME LICK YOU!", FiveFives => "FIVE FIVES MY SWEET THIGHS!", WhyWePlay => "THIS IS WHY WE PLAY THE GAME!", TardoMode => "TARDO MODE!", TenTens => "TEN TENS IN MY REAR ENDS!",
+            ThreeThrees => "THREE THREES MY PEE PEES!", LickYou => "LET ME LICK YOU!", FiveFives => "FIVE FIVES MY SWEET THIGHS!", WhyWePlay => "THIS IS WHY WE PLAY THE GAME!", TardoMode => "TARDO MODE!", TenTens => "TEN TENS IN MY REAR ENDS!", Gunknado => "GUNKNAAAAAAAAADO!!!!!",
         }
     }
     fn recording(self) -> &'static [u8] {
@@ -48,6 +48,7 @@ impl Line {
             WhyWePlay => include_bytes!("../assets/voice/why_we_play.wav"),
             TardoMode => include_bytes!("../assets/voice/tardo_mode.wav"),
             TenTens => include_bytes!("../assets/voice/ten_tens.wav"),
+            Gunknado => include_bytes!("../assets/voice/gunknado.wav"),
         }
     }
     /// Who gets to interrupt whom, and how long to wait so the line lands after its sound effect.
@@ -57,7 +58,7 @@ impl Line {
             Yolo => (1, 0.25), Doogle => (1, 0.4), Disgusting => (1, 0.3), TrippyNicky => (1, 0.25),
             TripularNicholas => (1, 0.25), DougieDee => (1, 0.4), Peener => (1, 0.1), GnarGar => (1, 0.2), SickoMode => (2, 1.0), FunkyButtluvin => (1, 0.5), LeapingLizards => (1, 0.15), HolyConnoli => (1, 0.2), Frick => (1, 0.05),
             TwoTwos => (3, 1.0), RipIt => (1, 0.15), DataCenters => (1, 0.5), Ligma => (1, 0.05), BushLeague => (2, 1.6), AfterSchool => (2, 0.3),
-            ThreeThrees => (3, 1.0), LickYou => (3, 0.7), FiveFives => (3, 1.0), WhyWePlay => (3, 0.9), TardoMode => (3, 1.0), TenTens => (3, 1.0),
+            ThreeThrees => (3, 1.0), LickYou => (3, 0.7), FiveFives => (3, 1.0), WhyWePlay => (3, 0.9), TardoMode => (3, 1.0), TenTens => (3, 1.0), Gunknado => (6, 0.35),
         }
     }
 }
@@ -141,6 +142,7 @@ fn punch(x: &[f32], rate: f32) -> Vec<f32> {
 /// The undistorted recording of a line.
 fn source(line: Line) -> (Vec<f32>, f32) {
     let (raw, rate) = read_wav(line.recording());
+    if line == Gunknado { return (hold(trim(&raw), rate, 0.58, 0.63, 1.55), rate * 1.05); } // gunk-NAAAAAY-doh: held any earlier, it turns into gunk-NO-doh
     if line == FiveFives { return (punch(trim(&raw), rate), rate); }
     if line != YeeBoi { return (trim(&raw).to_vec(), rate); }
     let (boi, _) = read_wav(include_bytes!("../assets/voice/boi.wav"));

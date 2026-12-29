@@ -28,6 +28,7 @@ Needs [Rust](https://rustup.rs). This builds the game and adds a desktop icon:
 | Full screen | F4 |
 | Ball speed | - and + (60% to 150%, remembered) |
 | Music / sound / demon voice | M / S / V |
+| Gunknado | Enter skips it, G turns the spinning on or off (remembered) |
 
 ## Rules
 
@@ -40,6 +41,7 @@ Needs [Rust](https://rustup.rs). This builds the game and adds a desktop icon:
 - **Hyperspace chute:** repeat shots give points, the jackpot, a center post, the gravity well, then an extra ball.
 - **Medal targets:** the third full set gives an extra ball. So does reaching 5,000,000 points.
 - **The tongue:** it lives in the drain and eats balls that fall in. Smash enough eyeball bumpers to fill the TONGUE meter and it flings your next ball back instead.
+- **Gunknado:** a promotion, the hyperspace jackpot or a gravity well dive can set one off for 50,000 points. The ball waits until it is over, and ball save comes on.
 - **Tilt:** nudge too much and you lose the flippers, the mission and the end-of-ball bonus.
 
 High scores are saved in `%APPDATA%\CosmicGunkPinball3D\scores.txt`.

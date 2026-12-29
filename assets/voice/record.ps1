@@ -14,6 +14,8 @@ $lines = [ordered]@{
   two_twos = 'Two twos, my, pooh, poohs!'; rip_it = 'Rip it!'; data_centers = 'Data centers?'; ligma = 'Ligma!'
   bush_league = 'Bush league!'; after_school = "This ain't no, after school special!"
   three_threes = 'Three threes, my, pee, pees!'; lick_you = 'Let me lick you!'; five_fives = 'Five fives, my<break time="120ms"/>sweet, thighs!'; why_we_play = 'This is why, we play, the game!'; tardo_mode = 'Tar doh mode!'; ten_tens = 'Ten tens, in my, rear ends!'
+  # Spelled 'Gunknado' it comes out as gunk-NAH-doh. This rhymes with tornado.
+  gunknado = 'Gunk naydoh!'
 }
 foreach ($k in $lines.Keys) {
   if ($Only -and $k -notin $Only) { continue }
