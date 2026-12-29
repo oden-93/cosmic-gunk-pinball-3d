@@ -4,11 +4,11 @@ use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Line { GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool }
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens }
 use Line::*;
 
-pub const LINES: [Line; 26] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
-    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool];
+pub const LINES: [Line; 32] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick, TwoTwos, RipIt, DataCenters, Ligma, BushLeague, AfterSchool, ThreeThrees, LickYou, FiveFives, WhyWePlay, TardoMode, TenTens];
 
 impl Line {
     pub fn text(self) -> &'static str {
@@ -17,6 +17,7 @@ impl Line {
             Doogle => "DOOGLE!", MrPoopyButthole => "MR POOPY BUTTHOLE", FeedMe => "FEED ME!", Nasty => "NASTY!", Disgusting => "DISGUSTING!", YeeBoi => "YEEEEEEEEE BOIIIIIIIII!",
             TripularNicholas => "TRIPULAR NICHOLAS!", DougieDee => "DOUGIE DEE!", Peener => "HOLD ONTO YOUR PEENER!", GnarGar => "GNAR GAR!", SickoMode => "SICKO MODE!", FunkyButtluvin => "FUNKY BUTTLUVIN!", LeapingLizards => "LEAPING LIZARDS!", HolyConnoli => "HOLY CONNOLI!", Frick => "FRICK!!",
             TwoTwos => "TWO TWOS MY POO POOS!", RipIt => "RIP IT!", DataCenters => "DATA CENTERS????", Ligma => "LIGMA!", BushLeague => "BUSH LEAGUE!", AfterSchool => "THIS AIN'T NO AFTER SCHOOL SPECIAL!",
+            ThreeThrees => "THREE THREES MY PEE PEES!", LickYou => "LET ME LICK YOU!", FiveFives => "FIVE FIVES MY SWEET THIGHS!", WhyWePlay => "THIS IS WHY WE PLAY THE GAME!", TardoMode => "TARDO MODE!", TenTens => "TEN TENS IN MY REAR ENDS!",
         }
     }
     fn recording(self) -> &'static [u8] {
@@ -41,6 +42,12 @@ impl Line {
             Ligma => include_bytes!("../assets/voice/ligma.wav"),
             BushLeague => include_bytes!("../assets/voice/bush_league.wav"),
             AfterSchool => include_bytes!("../assets/voice/after_school.wav"),
+            ThreeThrees => include_bytes!("../assets/voice/three_threes.wav"),
+            LickYou => include_bytes!("../assets/voice/lick_you.wav"),
+            FiveFives => include_bytes!("../assets/voice/five_fives.wav"),
+            WhyWePlay => include_bytes!("../assets/voice/why_we_play.wav"),
+            TardoMode => include_bytes!("../assets/voice/tardo_mode.wav"),
+            TenTens => include_bytes!("../assets/voice/ten_tens.wav"),
         }
     }
     /// Who gets to interrupt whom, and how long to wait so the line lands after its sound effect.
@@ -50,6 +57,7 @@ impl Line {
             Yolo => (1, 0.25), Doogle => (1, 0.4), Disgusting => (1, 0.3), TrippyNicky => (1, 0.25),
             TripularNicholas => (1, 0.25), DougieDee => (1, 0.4), Peener => (1, 0.1), GnarGar => (1, 0.2), SickoMode => (2, 1.0), FunkyButtluvin => (1, 0.5), LeapingLizards => (1, 0.15), HolyConnoli => (1, 0.2), Frick => (1, 0.05),
             TwoTwos => (3, 1.0), RipIt => (1, 0.15), DataCenters => (1, 0.5), Ligma => (1, 0.05), BushLeague => (2, 1.6), AfterSchool => (2, 0.3),
+            ThreeThrees => (3, 1.0), LickYou => (3, 0.7), FiveFives => (3, 1.0), WhyWePlay => (3, 0.9), TardoMode => (3, 1.0), TenTens => (3, 1.0),
         }
     }
 }
@@ -116,9 +124,24 @@ fn hold(x: &[f32], rate: f32, a: f32, b: f32, secs: f32) -> Vec<f32> {
     out
 }
 
+/// Lean on the last two words: louder, and the final vowel drawn out. Words are told apart by the pauses between them.
+fn punch(x: &[f32], rate: f32) -> Vec<f32> {
+    let n = (rate * 0.01) as usize;
+    let quiet: Vec<bool> = x.chunks(n).map(|c| c.iter().all(|v| v.abs() < 0.012)).collect();
+    let (mut cuts, mut run) = (vec![], 0);
+    for (i, &q) in quiet.iter().enumerate() { if q { run += 1; } else { if run >= 4 { cuts.push((i - 1) * n); } run = 0; } }
+    let [.., sweet, thighs] = cuts[..] else { return x.to_vec() };
+    let loud = |w: &[f32], g: f32| w.iter().map(|v| v * g).collect::<Vec<_>>();
+    let mut out = x[..sweet].to_vec();
+    out.extend(loud(&x[sweet..thighs], 1.35));
+    out.extend(loud(&hold(&x[thighs..], rate, 0.30, 0.42, 0.22), 1.8));
+    out
+}
+
 /// The undistorted recording of a line.
 fn source(line: Line) -> (Vec<f32>, f32) {
     let (raw, rate) = read_wav(line.recording());
+    if line == FiveFives { return (punch(trim(&raw), rate), rate); }
     if line != YeeBoi { return (trim(&raw).to_vec(), rate); }
     let (boi, _) = read_wav(include_bytes!("../assets/voice/boi.wav"));
     let mut x = hold(trim(&raw), rate, 0.35, 0.65, 1.5);

@@ -98,6 +98,8 @@ async fn main() {
         }
         sim.fx.clear();
     }
+    // Developer aid: --say "text" shows a message in the box, to check that it fits.
+    if let Some(t) = args.iter().position(|a| a == "--say").and_then(|i| args.get(i + 1)) { sim.say_now(t.clone()); }
     // Developer aid: --over skips to the end of an autopilot game, to try the high score prompt.
     if args.iter().any(|a| a == "--over") {
         sim.start_game(1);

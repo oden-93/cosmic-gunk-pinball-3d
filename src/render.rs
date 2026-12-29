@@ -505,13 +505,28 @@ impl Renderer {
     }
     pub fn width(&self, s: &str, size: f32) -> f32 { let (f, k) = face(size, &FACES); measure_text(s, self.font.as_ref(), f, k).width }
     pub fn center(&self, s: &str, cx: f32, y: f32, size: f32, c: Color) { self.text(s, cx - self.width(s, size) / 2.0, y, size, c); }
-    fn wrap(&self, s: &str, x: f32, y: f32, w: f32, size: f32, c: Color) {
-        let mut line = String::new(); let mut y = y;
+    /// Words broken into lines no wider than `w`.
+    fn lines(&self, s: &str, w: f32, size: f32) -> Vec<String> {
+        let mut out = vec![]; let mut line = String::new();
         for word in s.split(' ') {
             let t = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-            if self.width(&t, size) > w && !line.is_empty() { self.text(&line, x, y, size, c); y += size * 1.25; line = word.to_string(); } else { line = t; }
+            if self.width(&t, size) > w && !line.is_empty() { out.push(std::mem::replace(&mut line, word.to_string())); } else { line = t; }
         }
-        self.text(&line, x, y, size, c);
+        out.push(line); out
+    }
+    /// Text inside a box whose inner top left is (x, y): as large as `size`, but shrunk until it fits `w` by `h`.
+    fn fit_text(&self, s: &str, (x, y, w, h): (f32, f32, f32, f32), size: f32, c: Color) {
+        let mut size = size; let mut l = self.lines(s, w, size);
+        for _ in 0..20 {
+            // The last line needs a little room below for letters like g and y.
+            if (l.len() as f32 - 1.0) * 1.22 * size + size * 1.1 <= h && l.iter().all(|t| self.width(t, size) <= w) { break; }
+            size *= 0.95; l = self.lines(s, w, size);
+        }
+        for (i, t) in l.iter().enumerate() { self.text(t, x, y + size * (0.85 + 1.22 * i as f32), size, c); }
+    }
+    /// Centred on one line, shrunk if it is wider than `w`.
+    fn center_in(&self, s: &str, cx: f32, y: f32, w: f32, size: f32, c: Color) {
+        self.center(s, cx, y, size * (w / self.width(s, size).max(1.0)).min(1.0), c);
     }
 
     pub fn panel(&self, s: &Sim, (x, y, w, h): (f32, f32, f32, f32), scores: &[(String, u64)], music: bool, muted: bool, voice: bool) {
@@ -559,14 +574,14 @@ impl Renderer {
             let e = if p.extra > 0 { format!("EXTRA BALL x{}", p.extra) } else { String::new() };
             self.text(&e, x + w - 4.0 * u - self.width(&e, 2.8 * u), y + 25.2 * u, 2.8 * u, gold);
             let n = s.players.len();
-            if n == 1 { let v = p.score + pour(s.cur); self.center(&commas(v), cx, y + 35.4 * u, 8.0 * u, gold);
-                // The next score to beat.
-                let (line, c) = match scores.iter().rev().find(|q| q.1 > v) {
+            if n == 1 { let v = p.score + pour(s.cur); self.center_in(&commas(v), cx, y + 35.4 * u, w - 7.0 * u, 8.0 * u, gold);
+                // The top score is the one to beat.
+                let (line, c) = match scores.first().filter(|q| q.1 > v) {
                     Some((n, q)) => (format!("BEAT {}: {}", n, commas(*q)), cy),
                     None if scores.is_empty() => (String::new(), dim),
                     None => ("NEW BEST SCORE!".to_string(), if (get_time() * 3.0) as i64 % 2 == 0 { gold } else { Color::new(1.0, 0.5, 0.65, 1.0) }),
                 };
-                self.center(&line, cx, y + 41.0 * u, 2.6 * u, c);
+                self.center_in(&line, cx, y + 41.0 * u, w - 7.0 * u, 2.6 * u, c);
             }
             else { for (i, q) in s.players.iter().enumerate() {
                 let c = if i == s.cur { gold } else { dim }; let ty = y + (30.0 + 4.0 * i as f32) * u;
@@ -574,7 +589,8 @@ impl Renderer {
             } }
         } else {
             self.center("HIGH SCORES", cx, y + 25.2 * u, 3.4 * u, gold);
-            for (i, (n, v)) in scores.iter().take(5).enumerate() { let ty = y + (29.2 + 3.3 * i as f32) * u; self.text(&format!("{}. {}", i + 1, n), x + 4.0 * u, ty, 2.8 * u, WHITE); let t = commas(*v); self.text(&t, x + w - 4.0 * u - self.width(&t, 2.8 * u), ty, 2.8 * u, cy); }
+            for (i, (n, v)) in scores.iter().take(5).enumerate() { let ty = y + (29.2 + 3.3 * i as f32) * u; let t = commas(*v); let n = format!("{}. {}", i + 1, n); let room = w - 9.5 * u - self.width(&t, 2.8 * u);
+                self.text(&n, x + 4.0 * u, ty, 2.8 * u * (room / self.width(&n, 2.8 * u)).min(1.0), WHITE); self.text(&t, x + w - 4.0 * u - self.width(&t, 2.8 * u), ty, 2.8 * u, cy); }
             if scores.is_empty() { self.center("No scores yet", cx, y + 33.0 * u, 3.0 * u, dim); }
         }
         // Rank, fuel, multiplier.
@@ -593,9 +609,10 @@ impl Renderer {
         self.text("JACKPOT", x + 21.0 * u, row(3), 2.6 * u, dim); self.text(&commas(p.jackpot), x + 34.0 * u, row(3) + 0.1 * u, 3.0 * u, WHITE);
         // Info and mission boxes.
         boxed(y + 59.6 * u, 10.9 * u);
+        let note = (x + 4.0 * u, y + 60.7 * u, w - 8.0 * u, 8.0 * u);
         if s.tilted { self.center("TILTED, LOSER", cx, y + 66.8 * u, 6.0 * u, RED); }
-        else if s.info_t > 0.0 { self.wrap(&s.info, x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, gold); }
-        else if game && s.in_lane() { self.wrap(&if s.skill.is_some() { format!("Hold SPACE to launch. Flashing lane pays {}", commas(25_000 * (p.rank as u64 + 1))) } else { "Hold SPACE, release to launch".to_string() }, x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, cy); }
+        else if s.info_t > 0.0 { self.fit_text(&s.info, note, 3.1 * u, gold); }
+        else if game && s.in_lane() { self.fit_text(&if s.skill.is_some() { format!("Hold SPACE to launch. Flashing lane pays {}", commas(25_000 * (p.rank as u64 + 1))) } else { "Hold SPACE, release to launch".to_string() }, note, 3.1 * u, cy); }
         else if s.phase == Phase::Play {
             let secs = |t: f64| (t / PACE).ceil() as u32;
             let mut on = vec![];
@@ -612,7 +629,7 @@ impl Renderer {
             (_, MState::Active { tier, idx, step, left }) => { let m = &MISSIONS[tier][idx]; (m.name.to_uppercase(), format!("{}{}", m.steps[step].2, if m.steps[step].1 > 1 { format!(": {left} to go") } else { String::new() })) }
         };
         self.text(&head, x + 4.0 * u, y + 76.3 * u, 3.2 * u, gold);
-        self.wrap(&body, x + 4.0 * u, y + 80.4 * u, w - 8.0 * u, 3.0 * u, WHITE);
+        self.fit_text(&body, (x + 4.0 * u, y + 77.8 * u, w - 8.0 * u, 7.2 * u), 3.0 * u, WHITE);
         let onoff = |b: bool| if b { "on" } else { "off" };
         for (i, t) in ["Flippers: Z and /  (or left and right arrows)".to_string(), "Nudge: X, . and up arrow     Pause: F3".into(), "New game: F2   Full screen: F4   Speed: - +".into(), format!("Music (M): {}   Sound (S): {}   Voice (V): {}", onoff(music && !muted), onoff(!muted), onoff(voice && !muted))].iter().enumerate() {
             self.text(t, x + 3.0 * u, y + (89.8 + 2.9 * i as f32) * u, 2.05 * u, dim);
@@ -636,6 +653,8 @@ fn tongue(m: &mut MeshB, s: &Sim) {
     } else { // curl the end up
         for i in 1..=6 { let k = i as f32 / 6.0; let d = (tip - mid).normalize(); path.push(tip + d * 0.75 * k + Vec3::Z * 0.45 * k * k); }
     }
+    // Stretched to a side lane, it slides over the fanged slab rather than through it.
+    if !caught || (s.pos.x - MAW.x).abs() > 1.9 { for q in &mut path { q.z = q.z.max(slab_lift(q.x as f64) as f32); } }
     let n = path.len(); let glad = s.p().tongue_ready && s.phase == Phase::Play;
     let sides = 12; let mut rings: Vec<Vec<(Vec3, Vec3)>> = vec![];
     for i in 0..n {

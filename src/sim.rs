@@ -206,7 +206,7 @@ impl Sim {
         if self.p().score >= REPLAY_SCORE && !self.p().replayed { self.pm().replayed = true; self.extra_ball("Replay! Extra ball"); }
     }
     fn extra_ball(&mut self, why: &str) {
-        self.pm().extra += 1; self.stat("extra ball"); self.shout(Line::YeeBoi); self.snd(Snd::ExtraBall, 0.9); self.say(why);
+        self.pm().extra += 1; self.stat("extra ball"); self.shout(Line::TardoMode); self.snd(Snd::ExtraBall, 0.9); self.say(why);
     }
 
     // ---------------------------------------------------------------- missions
@@ -228,7 +228,7 @@ impl Sim {
         self.stat("mission done");
         self.award(m.points);
         self.snd(Snd::MissionDone, 0.9);
-        self.shout(Line::Nasty);
+        let l = if self.rand() < 0.5 { Line::SickoMode } else { Line::Nasty }; self.shout(l);
         self.say(format!("Mission complete! {}", commas(m.points * MULTS[self.mult])));
         self.pm().prog += m.prog;
         if self.p().prog >= PROG_NEEDED && self.p().rank < RANKS.len() - 1 {
@@ -314,7 +314,7 @@ impl Sim {
                     self.drop_reset = 0.8;
                     if live {
                         self.mult = (self.mult + 1).min(MULTS.len() - 1); self.mult_t = 30.0;
-                        self.shout(if self.mult == 1 { Line::TwoTwos } else { Line::YeeBoi });
+                        self.shout(match MULTS[self.mult] { 2 => Line::TwoTwos, 3 => Line::ThreeThrees, 5 => Line::FiveFives, _ => Line::TenTens });
                         self.say(format!("Field multiplier {}x", MULTS[self.mult]));
                     }
                 }
@@ -330,7 +330,7 @@ impl Sim {
         self.pm().fed += 1;
         if self.p().fed >= self.p().hunger {
             let p = self.pm(); p.fed = 0; p.hunger += TONGUE_MORE; p.tongue_ready = true;
-            self.stat("tongue ready"); self.snd(Snd::MissionSelect, 0.9);
+            self.stat("tongue ready"); self.snd(Snd::MissionSelect, 0.9); self.shout(Line::LickYou);
             self.say("The tongue likes you! It will fling your next ball back");
         }
     }
@@ -378,7 +378,7 @@ impl Sim {
         if let MState::Offered(tier, idx) = self.p().mission {
             let m = &MISSIONS[tier][idx];
             self.pm().mission = MState::Active { tier, idx, step: 0, left: m.steps[0].1 };
-            self.stat("mission start"); let l = if self.rand() < 0.5 { Line::SickoMode } else { Line::AfterSchool }; self.shout(l); self.snd(Snd::MissionStart, 0.9);
+            self.stat("mission start"); self.shout(Line::WhyWePlay); self.snd(Snd::MissionStart, 0.9);
             self.say(format!("{} accepted", m.name));
         } else if self.p().mission == MState::None {
             // Going up the ramp with nothing picked offers a mission, so a good shot is never wasted.
@@ -560,14 +560,16 @@ impl Sim {
                 let ease = |k: f64| { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) };
                 if save { // coil round it, wind up, and fling
                     let k = ease((t - 0.18) / 0.34);
-                    self.pos = from + (v2(MAW.x, 0.3) - from) * k; self.z = 0.25 * k;
+                    self.pos = from + (v2(MAW.x, 0.3) - from) * k; self.z = 0.25 * k + slab_lift(self.pos.x) * ease(t / 0.10);
                     if t >= TONGUE_FLING {
-                        self.stat("tongue save"); self.pm().tongue_ready = false;
+                        self.stat("tongue save");
+                        // While ball save is running that pays for the rescue, and the tongue keeps its favour.
+                        let free = self.save_t > 0.0; self.save_t = 0.0; self.pm().tongue_ready = free;
                         self.ball = Ball::Free; self.z = 0.0; self.pos = v2(MAW.x, 3.95); self.spin = 0.0; self.sink_cd = 0.3;
                         let side = if self.rand() < 0.5 { -1.0 } else { 1.0 };
                         self.vel = v2(side * (7.0 + 4.0 * self.rand()), 76.0);
                         self.snd(Snd::Kickout, 0.9); self.snd(Snd::Sling, 0.9); self.shout(Line::Peener);
-                        self.fx.push(Fx::Spark(v2(MAW.x, 3.0), [0.95, 0.45, 0.6], 14)); self.say("Flung back by the tongue!");
+                        self.fx.push(Fx::Spark(v2(MAW.x, 3.0), [0.95, 0.45, 0.6], 14)); self.say_now(if free { "Flung back! The tongue still likes you" } else { "Flung back by the tongue!" });
                     }
                 } else { // taste it, then drag it down the throat
                     let k = ease((t - 0.5) / 0.45); let w = ((t - 0.18) * 26.0).sin() * 0.12 * ease((t - 0.18) / 0.1) * (1.0 - k);
@@ -667,8 +669,10 @@ impl Sim {
         // Leaving the plunger lane starts the ball-save clock.
         if !self.launched && self.phase == Phase::Play && p.x < 18.0 && p.y > 24.0 { self.launched = true; self.save_t = 10.0 * PACE; self.skill_t = 6.0; }
         if p.y < -1.0 { self.drain(); return; }
-        if p.y < 1.9 && (p.x - MAW.x).abs() < 2.3 && self.vel.y < 0.0 {
-            let save = self.phase == Phase::Play && !self.tilted && self.p().tongue_ready && self.save_t <= 0.0; // ball save goes first
+        // A tongue that likes you reaches all the way across for the ball; otherwise it eats what falls in its mouth.
+        let save = self.phase == Phase::Play && !self.tilted && self.p().tongue_ready;
+        let edge = if save { (slab_y(p.x) + 0.5).max(1.9) } else { 1.9 }; // caught before it slips under the slab
+        if p.y < edge && p.x < FIELD_W && (save || (p.x - MAW.x).abs() < 2.3) && self.vel.y < 0.0 {
             self.stat(if save { "tongue grab (save)" } else { "tongue grab" });
             if !save { self.shout(Line::Ligma); }
             self.snd(Snd::SinkIn, 0.8); self.ball = Ball::Tongue { t: 0.0, from: p, save }; return;
@@ -828,7 +832,7 @@ mod tests {
         println!("mean ball {:.0}s, scores min {} median {} max {}", secs / 120.0, scores[0], scores[20], scores[39]);
         for (k, v) in &all { println!("{k:20} {:.2}/game", *v as f64 / 40.0); }
         assert!(!all.contains_key("ESCAPED"));
-        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice YeeBoi", "voice TripularNicholas", "voice DougieDee", "voice Peener", "voice GnarGar", "voice SickoMode", "voice FunkyButtluvin", "voice LeapingLizards", "voice HolyConnoli", "voice Frick", "voice TwoTwos", "voice RipIt", "voice Ligma", "voice BushLeague", "voice AfterSchool", "tongue grab", "tongue ready", "tongue save"] {
+        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice TripularNicholas", "voice DougieDee", "voice Peener", "voice GnarGar", "voice SickoMode", "voice FunkyButtluvin", "voice LeapingLizards", "voice HolyConnoli", "voice Frick", "voice TwoTwos", "voice RipIt", "voice Ligma", "voice BushLeague", "voice LickYou", "voice WhyWePlay", "tongue grab", "tongue ready", "tongue save"] {
             assert!(all.contains_key(k), "feature never reached: {k}");
         }
         assert!(all.get("stuck").copied().unwrap_or(0) < 20, "ball sticks too often");
@@ -945,7 +949,8 @@ mod tests {
         let mut s = sim(1);
         s.pos = v2(9.0, 20.0);
         for _ in 0..3 { s.step(&Input { nudge: Some(v2(1.0, 0.0)), ..Default::default() }); }
-        assert!(s.tilted && s.stats.contains_key("voice Douglas"));
+        assert!(s.tilted && s.stats.contains_key("voice Douglas") && s.stats.contains_key("voice AfterSchool"));
+        s.extra_ball("test"); assert!(s.stats.contains_key("voice TardoMode")); s.pm().extra = 0;
         let score = s.p().score;
         s.pos = v2(9.25, 2.0); s.vel = v2(0.0, -5.0); s.save_t = 9.0;
         for _ in 0..2700 { s.step(&Input { flip: [true, true], ..Default::default() }); }
@@ -968,6 +973,14 @@ mod tests {
             for _ in 0..2400 * 3 / 2 { s.step(&Input::default()); if s.ball == Ball::Free { top = top.max(s.pos.y); } }
             assert!(top > 15.0 && s.phase == Phase::Play && !s.p().tongue_ready, "seed {seed}: flung only to {top}");
         }
+        // It reaches a ball anywhere across the drain, side lanes included, and ball save spares the favour.
+        for x in [0.7, 3.0, 5.5, 9.25, 13.0, 15.5, 17.6] { for safe in [0.0, 3.0] {
+            let mut s = sim(12); s.pm().tongue_ready = true; s.pm().kickback = [false; 2]; drop(&mut s); s.save_t = safe; s.pos = v2(x, 2.5);
+            let mut top: f64 = 0.0;
+            for _ in 0..2400 * 3 / 2 { s.step(&Input::default()); if s.ball == Ball::Free { top = top.max(s.pos.y); } }
+            assert!(top > 15.0 && s.phase == Phase::Play && s.stats.contains_key("tongue save"), "x {x}: flung only to {top}");
+            assert_eq!(s.p().tongue_ready, safe > 0.0);
+        } }
         // After a tilt it eats the ball no matter what, and keeps owing the favour.
         let mut s = sim(9); s.pm().tongue_ready = true; s.tilted = true; drop(&mut s);
         for _ in 0..2400 * 2 { s.step(&Input::default()); }
@@ -979,10 +992,20 @@ mod tests {
         for _ in 0..2400 * 2 { s.step(&Input::default()); } assert_eq!(s.info, "two");
         // Nudging a ball that has not been launched is harmless.
         for _ in 0..6 { s.step(&Input { nudge: Some(v2(0.0, 1.0)), ..Default::default() }); } assert!(!s.tilted);
-        // Swallowed with a sliver of ball save left: the ball comes back, and the tongue still owes its favour.
-        s.pm().tongue_ready = true; s.launched = true; s.save_t = 0.3; s.pos = v2(9.3, 1.95); s.vel = v2(0.0, -8.0);
+        // Swallowed with a sliver of ball save left: the ball comes back.
+        s.launched = true; s.save_t = 0.3; s.pos = v2(9.3, 1.95); s.vel = v2(0.0, -8.0);
         for _ in 0..2400 * 2 { s.step(&Input::default()); }
-        assert!(s.phase == Phase::Play && s.in_lane() && s.p().tongue_ready);
+        assert!(s.phase == Phase::Play && s.in_lane());
+    }
+    #[test]
+    fn each_multiplier_has_its_line() {
+        let mut s = sim(6);
+        for line in [Line::TwoTwos, Line::ThreeThrees, Line::FiveFives, Line::TenTens] {
+            s.fx.clear(); s.drops = [true; 3];
+            for i in 0..3 { s.hit(Id::Drop(i), 20.0, s.pos, v2(0.0, -1.0)); }
+            let said: Vec<_> = s.fx.iter().filter_map(|f| if let Fx::Say(l) = f { Some(*l) } else { None }).collect();
+            assert_eq!(said, [line], "at {}x", MULTS[s.mult]);
+        }
     }
     #[test]
     fn mission_flow_and_promotion() {
@@ -994,7 +1017,7 @@ mod tests {
             for _ in 0..8 { assert!(matches!(s.p().mission, MState::Active { .. })); s.count(Attack, 1); }
             assert_eq!(s.p().mission, MState::None);
         }
-        assert_eq!(s.p().rank, 1);
+        assert_eq!(s.p().rank, 1); assert!(s.stats.contains_key("voice YeeBoi"));
     }
     #[test]
     fn players_alternate_and_extra_ball_repeats() {

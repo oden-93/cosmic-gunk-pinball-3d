@@ -56,6 +56,9 @@ pub const HYPER: V2 = v2(16.9, 23.4);
 pub const WELL: V2 = v2(9.25, 12.6);
 /// Middle of the mouth that serves as the drain, and the eyeball planet painted on the table.
 pub const MAW: V2 = v2(9.25, 0.9);
+/// Top edge of the fanged slab either side of the mouth, and how high the tongue must lift to pass over it.
+pub fn slab_y(x: f64) -> f64 { let d = x.min(FIELD_W - x); if d < 7.0 { 3.0 - d * 0.371 } else { 0.0 } }
+pub fn slab_lift(x: f64) -> f64 { let k = (((x - MAW.x).abs() - 1.9) / 1.2).clamp(0.0, 1.0); 1.5 * k * k * (3.0 - 2.0 * k) }
 pub const PLANET: (V2, f64) = (v2(4.3, 14.3), 1.7);
 pub const POST: V2 = v2(9.25, 3.1);
 /// Spinner flags: centre and half-width (their axles are horizontal).
