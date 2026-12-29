@@ -25,6 +25,14 @@ fn conf() -> macroquad::conf::Conf {
     }
 }
 
+/// Notices when the window loses focus.
+struct Away(bool);
+impl miniquad::EventHandler for Away {
+    fn update(&mut self) {}
+    fn draw(&mut self) {}
+    fn window_minimized_event(&mut self) { self.0 = true; }
+}
+
 fn score_path() -> std::path::PathBuf {
     std::env::var_os("APPDATA").map(std::path::PathBuf::from).unwrap_or_else(|| ".".into()).join("CosmicGunkPinball3D").join("scores.txt")
 }
@@ -104,6 +112,7 @@ async fn main() {
     let began = get_time();
     gfx.warm_up();
     let mut frames = 0;
+    let watcher = macroquad::input::utils::register_input_subscriber(); let mut restart_at = -9.0; let mut bested = false; let mut windowed = (screen_width(), screen_height());
     loop {
         frames += 1;
         let dt = (get_frame_time() as f64).min(0.05);
@@ -144,18 +153,21 @@ async fn main() {
             while get_char_pressed().is_some() {}
             let idle = matches!(sim.phase, Phase::Attract | Phase::Over);
             let mut start = 0;
-            if is_key_pressed(KeyCode::F2) { start = 1; }
+            if is_key_pressed(KeyCode::F2) {
+                // Easy to hit by accident, so a game in progress asks for a second press.
+                if idle || get_time() - restart_at < 2.5 { start = 1; } else { restart_at = get_time(); sim.say_now("Press F2 again to start over"); }
+            }
             if idle {
                 if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) { start = 1; }
                 for (n, k) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4].into_iter().enumerate() { if is_key_pressed(k) { start = n + 1; } }
             }
-            if start > 0 { sim.start_game(start); paused = false; handled_over = false; }
+            if start > 0 { sim.start_game(start); paused = false; handled_over = false; restart_at = -9.0; bested = false; }
             if is_key_pressed(KeyCode::F3) || is_key_pressed(KeyCode::P) || is_key_pressed(KeyCode::Escape) { paused = !paused && sim.phase != Phase::Attract; }
             let up = is_key_pressed(KeyCode::Equal) || is_key_pressed(KeyCode::KpAdd);
             let down = is_key_pressed(KeyCode::Minus) || is_key_pressed(KeyCode::KpSubtract);
             if up || down {
                 speed = (speed + if up { 10 } else { -10 }).clamp(60, 150);
-                save_speed(speed); sim.say(format!("Ball speed: {speed}%"));
+                save_speed(speed); sim.say_now(format!("Ball speed: {speed}%"));
             }
             if is_key_pressed(KeyCode::M) { let on = !snd.music_on; snd.set_music(on); }
             if is_key_pressed(KeyCode::S) { let m = !snd.muted; snd.set_muted(m); if m { maw.hush(); } }
@@ -166,8 +178,15 @@ async fn main() {
             if is_key_pressed(KeyCode::Period) { inp.nudge = Some(v2(-1.0, 0.25)); }
             if is_key_pressed(KeyCode::Up) { inp.nudge = Some(v2(0.0, 1.0)); }
         }
-        if is_key_pressed(KeyCode::F4) || is_key_pressed(KeyCode::F11) { full = !full; set_fullscreen(full); }
+        if is_key_pressed(KeyCode::F4) || is_key_pressed(KeyCode::F11) {
+            full = !full;
+            if full { windowed = (screen_width(), screen_height()); }
+            set_fullscreen(full);
+            if !full { request_new_screen_size(windowed.0, windowed.1); } // back to the size it had
+        }
 
+        let mut away = Away(false); macroquad::input::utils::repeat_all_miniquad_input(&mut away, watcher);
+        if away.0 && !perf && matches!(sim.phase, Phase::Play | Phase::BonusCount { .. }) { paused = true; }
         if !paused && shot.is_none() {
             acc += dt * PACE * speed as f64 / 100.0;
             while acc >= DT {
@@ -175,6 +194,9 @@ async fn main() {
                 if sim.phase == Phase::Attract || perf { let i = sim.autopilot(); sim.step(&i); } else { sim.step(&inp); }
                 inp.nudge = None;
             }
+        }
+        if sim.phase == Phase::Play && !bested && sim.players.len() == 1 && scores.first().is_some_and(|b| sim.p().score > b.1) {
+            bested = true; sim.say("NEW BEST SCORE!"); maw.request(voice::Line::YeeBoi, get_time()); snd.play(audio::Snd::RankUp, 0.9);
         }
         let quiet = sim.phase == Phase::Attract;
         for f in std::mem::take(&mut sim.fx) {
@@ -216,7 +238,9 @@ async fn main() {
             gfx.text(&name, nx, oy + 55.0 * u, 3.8 * u, Color::new(0.55, 0.88, 1.0, if fresh { 0.5 } else { 1.0 }));
             gfx.text(cur, nx + gfx.width(&name, 3.8 * u), oy + 55.0 * u, 3.8 * u, WHITE);
         } else if paused { banner("PAUSED", "Press F3 to continue", WHITE); }
-        else if sim.phase == Phase::Over { banner("GAME OVER", "Press ENTER to play again", gold); }
+        else if sim.phase == Phase::Over { 
+            let p = sim.p(); let line = if sim.players.len() > 1 { "Press ENTER to play again".to_string() } else { format!("{}  Press ENTER to play again", commas(p.score)) };
+            banner("GAME OVER", &line, gold); }
         else if sim.phase == Phase::Attract { banner("COSMIC GUNK", "Press ENTER to play", gold); }
 
         if let (Some((path, _)), 3) = (&shot, frames) {

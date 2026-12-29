@@ -39,10 +39,16 @@ pub const ATTACK_R: f64 = 0.95;
 /// Small enough that a ball fits through every gap around them, so none can settle there.
 pub const LAUNCHB: [V2; 3] = [v2(1.42, 26.0), v2(3.33, 26.0), v2(2.38, 24.2)];
 pub const LAUNCHB_R: f64 = 0.45;
+/// One-way flaps under the nest: balls pass up through them, but going down they roll onto the lowest bumper.
+pub const FLAP: [(V2, V2); 2] = [(v2(0.0, 25.05), v2(0.88, 24.3)), (v2(4.9, 25.05), v2(3.88, 24.3))];
 pub const RELANE: [V2; 3] = [v2(7.2, 31.8), v2(8.8, 31.8), v2(10.4, 31.8)];
 pub const LALANE: [V2; 3] = [v2(1.25, 29.0), v2(2.7, 29.0), v2(4.05, 29.0)];
-pub const INLANE: [V2; 2] = [v2(2.45, 10.6), v2(FIELD_W - 2.45, 10.6)];
-pub const OUTLANE: [V2; 2] = [v2(0.85, 9.6), v2(FIELD_W - 0.85, 9.6)];
+/// One-way lips that steer balls sliding down the side walls toward the flipper lane instead of the drain lane.
+pub const LIP: [(V2, V2); 2] = [(v2(0.0, 13.25), v2(0.55, 12.6)), (v2(18.45, 13.25), v2(17.95, 12.6))];
+/// Wall between the drain lane at the side and the lane back to the flipper.
+pub const DIVIDER: f64 = 1.45;
+pub const INLANE: [V2; 2] = [v2(2.4, 10.6), v2(FIELD_W - 2.4, 10.6)];
+pub const OUTLANE: [V2; 2] = [v2(0.72, 9.6), v2(FIELD_W - 0.72, 9.6)];
 pub const FUEL: [V2; 3] = [v2(6.2, 15.4), v2(9.25, 16.4), v2(12.3, 15.4)];
 pub const WORM: [V2; 3] = [v2(1.0, 20.6), v2(17.3, 18.7), v2(13.9, 31.0)];
 pub const WORM_KICK: [V2; 3] = [v2(14.0, -20.0), v2(-20.0, -12.0), v2(-10.0, -20.0)];
@@ -113,8 +119,8 @@ impl Table {
         line(&[(20.1, -2.0), (20.1, 26.0)], Metal, 0.45, 0.1);
         line(&[(18.5, -2.0), (18.5, 25.2)], Metal, 0.45, 0.08);
         // Lane guides: outlane divider, then the inlane down to the flipper.
-        line(&[(1.7, 11.5), (1.7, 8.0), (5.38, 5.96)], Metal, 0.35, 0.08);
-        line(&[(m(1.7), 11.5), (m(1.7), 8.0), (m(5.38), 5.96)], Metal, 0.35, 0.08);
+        line(&[(DIVIDER, 11.5), (DIVIDER, 8.139), (5.38, 5.96)], Metal, 0.35, 0.08);
+        line(&[(m(DIVIDER), 11.5), (m(DIVIDER), 8.139), (m(5.38), 5.96)], Metal, 0.35, 0.08);
         // Slingshots: two passive rubbers and one kicking face each.
         for s in 0..2 {
             let f = |x: f64| if s == 0 { x } else { m(x) };
@@ -124,8 +130,8 @@ impl Table {
             polys.push(Poly { pts: vec![v2(a.0, a.1), v2(b.0, b.1), v2(c.0, c.1)], h: 0.7, color: [0.50, 0.12, 0.26] });
         }
         // Launch ramp structure (solid at ground level) and the partition above it.
-        line(&[(4.95, 17.7), (5.35, 18.6), (4.95, 22.5), (4.8, 27.0), (4.75, 30.2), (6.35, 31.5)], Metal, 0.4, 0.08);
-        line(&[(7.45, 17.8), (7.05, 18.7), (6.6, 22.5), (6.4, 27.0), (6.35, 35.3)], Metal, 0.4, 0.08);
+        line(&[(4.55, 17.3), (5.2, 18.6), (4.95, 22.5), (4.8, 27.0), (4.75, 30.2), (6.35, 31.5)], Metal, 0.4, 0.08);
+        line(&[(7.85, 17.3), (7.2, 18.7), (6.6, 22.5), (6.4, 27.0), (6.35, 35.3)], Metal, 0.4, 0.08);
         // Re-entry lane dividers and launch lane dividers.
         for x in [8.0, 9.6, 11.2] { line(&[(x, 31.0), (x, 32.6)], Rubber, 0.5, 0.13); }
         for x in [2.0, 3.4] { line(&[(x, 28.4), (x, 29.7)], Rubber, 0.5, 0.13); }
@@ -153,6 +159,11 @@ impl Table {
         cols.push(Col { shape: Shape::Circ { c: POST, r: 0.3 }, id: Post, e: 0.75, one_way: None });
         let n = (GATE.1 - GATE.0).perp().norm();
         cols.push(Col { shape: Shape::Seg { a: GATE.0, b: GATE.1, r: 0.05 }, id: Gate, e: 0.2, one_way: Some(n) });
+
+        for (a, b) in FLAP.into_iter().chain(LIP) {
+            let n = (b - a).perp().norm(); let n = if n.y < 0.0 { -n } else { n };
+            cols.push(Col { shape: Shape::Seg { a, b, r: 0.05 }, id: Rubber, e: 0.4, one_way: Some(n) });
+        }
 
         let ramp = catmull(&[(6.2, 18.7, 0.0), (5.95, 20.8, 0.9), (5.75, 22.7, 1.6), (5.58, 27.0, 2.1), (5.5, 30.0, 2.1), (5.2, 31.4, 1.9), (4.5, 32.1, 1.4), (3.7, 32.2, 0.5)], 10);
         let ramp_len = ramp.windows(2).map(|w| (w[1].0 - w[0].0).len()).sum();

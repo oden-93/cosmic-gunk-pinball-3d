@@ -23,7 +23,7 @@ Needs [Rust](https://rustup.rs). This builds the game and adds a desktop icon:
 | Flippers | Z and / (or left/right arrows, or left/right Shift) |
 | Plunger | Hold Space, then release |
 | Nudge | X (right), . (left), Up arrow |
-| New game | F2, or Enter / 1-4 for the number of players when no game is running |
+| New game | F2 (press twice during a game), or Enter / 1-4 for the number of players when no game is running |
 | Pause | F3 |
 | Full screen | F4 |
 | Ball speed | - and + (60% to 150%, remembered) |
@@ -38,7 +38,7 @@ Needs [Rust](https://rustup.rs). This builds the game and adds a desktop icon:
 - **Drop targets:** clear all three to raise the field multiplier (2x, 3x, 5x, 10x).
 - **Hazard targets:** hit all three to restore both outlane kickbacks.
 - **Hyperspace chute:** repeat shots give points, the jackpot, a center post, the gravity well, then an extra ball.
-- **Medal targets:** the third full set gives an extra ball. So does reaching 3,000,000 points.
+- **Medal targets:** the third full set gives an extra ball. So does reaching 5,000,000 points.
 - **The tongue:** it lives in the drain and eats balls that fall in. Smash enough eyeball bumpers to fill the TONGUE meter and it flings your next ball back instead.
 - **Tilt:** nudge too much and you lose the flippers, the mission and the end-of-ball bonus.
 

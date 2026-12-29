@@ -13,13 +13,15 @@ const MAX_SPEED: f64 = 170.0;
 const FLIP_W_UP: f64 = 23.0;
 const FLIP_W_DOWN: f64 = 13.0;
 const BALLS: u32 = 3;
-const REPLAY_SCORE: u64 = 3_000_000;
+const REPLAY_SCORE: u64 = 5_000_000;
 /// Eyeball bumper hits that win the tongue over the first time, and how much hungrier it gets after each rescue.
 const TONGUE_FEED: u32 = 35;
 const TONGUE_MORE: u32 = 15;
 /// Seconds the tongue takes to swallow a ball, or to wind up and fling it.
 pub const TONGUE_EAT: f64 = 1.0;
 pub const TONGUE_FLING: f64 = 0.55;
+/// How hard the ramp slope pulls the ball back.
+const RAMP_CLIMB: f64 = 60.0;
 const TILT_LIMIT: f64 = 2.6;
 
 pub const RANKS: [&str; 9] = ["Maggot", "Slug", "Slimeball", "Ooze Rat", "Gunk Punk", "Sludge Lord", "Vile Baron", "Filth Emperor", "Cosmic Gunk God"];
@@ -103,11 +105,13 @@ pub struct Sim {
     pub post_t: f64, pub well_t: f64,
     lv_t: [f64; 2], hyper_t: f64,
     pub phase: Phase, pub players: Vec<Player>, pub cur: usize,
-    pub info: String, pub info_t: f64,
+    pub info: String, pub info_t: f64, queue: std::collections::VecDeque<String>,
     pub time: f64, pub fx: Vec<Fx>,
     sink_cd: f64, in_roll: Option<(u8, usize)>, stuck: f64, stuck_n: u32, wall_cd: f64,
     rng: u64, pub stats: std::collections::BTreeMap<String, u32>,
     bot_hold: [f64; 2], bot_wait: f64, bot_pull: f64, bot_cd: [f64; 2],
+    /// How well the autopilot plays: 0 flips at random moments, 1 lets it roll and picks a shot.
+    pub bot_skill: f64, bot_aim: f64,
 }
 
 pub const MULTS: [u64; 5] = [1, 2, 3, 5, 10];
@@ -145,8 +149,8 @@ impl Sim {
             flip_a: [FLIP_REST; 2], flip_w: [0.0; 2], plunger: 0.0, flag_a: [0.0; 2], flag_w: [0.0; 2], drops: [true; 3], drop_reset: 0.0,
             mult: 0, mult_t: 0.0, flash: Flash::default(), tilt: 0.0, tilted: false, shake: v2(0.0, 0.0), save_t: 0.0, launched: false,
             skill: None, skill_t: 0.0, post_t: 0.0, well_t: 0.0, lv_t: [0.0; 2], hyper_t: 0.0, phase: Phase::Attract, players: vec![Player::new()], cur: 0,
-            info: String::new(), info_t: 0.0, time: 0.0, fx: vec![], sink_cd: 0.0, in_roll: None, stuck: 0.0, stuck_n: 0, wall_cd: 0.0,
-            rng: seed | 1, stats: Default::default(), bot_hold: [0.0; 2], bot_wait: 1.0, bot_pull: 0.8, bot_cd: [0.0; 2],
+            info: String::new(), info_t: 0.0, queue: Default::default(), time: 0.0, fx: vec![], sink_cd: 0.0, in_roll: None, stuck: 0.0, stuck_n: 0, wall_cd: 0.0,
+            rng: seed | 1, stats: Default::default(), bot_hold: [0.0; 2], bot_wait: 1.0, bot_pull: 0.8, bot_cd: [0.0; 2], bot_skill: 0.0, bot_aim: 0.0,
         }
     }
     pub fn rand(&mut self) -> f64 {
@@ -158,7 +162,12 @@ impl Sim {
     fn stat(&mut self, k: &str) { *self.stats.entry(k.to_string()).or_insert(0) += 1; }
     fn shout(&mut self, l: Line) { self.stat(&format!("voice {l:?}")); self.fx.push(Fx::Say(l)); }
     fn snd(&mut self, s: Snd, v: f32) { self.fx.push(Fx::Snd(s, v)); }
-    pub fn say(&mut self, s: impl Into<String>) { self.info = s.into(); self.info_t = 4.0; }
+    /// Show a message. One that arrives while another is still fresh waits its turn, so big moments are not wiped out.
+    pub fn say(&mut self, s: impl Into<String>) {
+        if self.info_t > 2.8 { if self.queue.len() < 3 { self.queue.push_back(s.into()); } } else { self.info = s.into(); self.info_t = 4.0; }
+    }
+    /// Show a message at once and forget the ones waiting.
+    pub fn say_now(&mut self, s: impl Into<String>) { self.queue.clear(); self.info = s.into(); self.info_t = 4.0; }
 
     pub fn start_game(&mut self, players: usize) {
         self.players = (0..players.clamp(1, 4)).map(|_| Player::new()).collect();
@@ -166,7 +175,8 @@ impl Sim {
         self.phase = Phase::Play;
         self.new_ball();
         self.shout(Line::FeedMe);
-        if players > 1 { self.say(format!("Player 1, ball 1. {} players", players)); } else { self.say("Awaiting deployment. Hold SPACE, then release"); }
+        self.info_t = 0.0;
+        if players > 1 { self.say_now(format!("Player 1, ball 1. {} players", players)); self.info_t = 2.5; }
     }
     /// Put a ball on the plunger. Table-level timers reset; player progress stays.
     fn new_ball(&mut self) {
@@ -175,6 +185,9 @@ impl Sim {
         self.tilted = false; self.tilt = 0.0; self.launched = false; self.save_t = 0.0;
         self.mult = 0; self.mult_t = 0.0; self.drops = [true; 3]; self.drop_reset = 0.0; self.post_t = 0.0; self.well_t = 0.0;
         self.pm().bonus = 10_000;
+        // Upgrades belong to the player, so each ball starts with a full countdown.
+        let up = |on: bool| if on { 60.0 } else { 0.0 };
+        self.lv_t = [up(self.p().attack_lv > 0), up(self.p().launch_lv > 0)]; self.hyper_t = up(self.p().hyper > 0);
         self.pm().kickback = [true; 2];
         self.skill = Some((self.rand() * 3.0) as usize % 3); self.skill_t = 0.0;
     }
@@ -262,6 +275,7 @@ impl Sim {
             Id::Mission(i) if vn > 4.0 && live => {
                 self.stat("mission target");
                 self.flash.mission[i] = 0.4; self.snd(Snd::Target, 0.7); self.award(1000);
+                self.count(AnyTarget, 1);
                 self.select_mission(i);
             }
             Id::Hazard(i) if vn > 4.0 && live => {
@@ -366,6 +380,9 @@ impl Sim {
             self.pm().mission = MState::Active { tier, idx, step: 0, left: m.steps[0].1 };
             self.stat("mission start"); let l = if self.rand() < 0.5 { Line::SickoMode } else { Line::AfterSchool }; self.shout(l); self.snd(Snd::MissionStart, 0.9);
             self.say(format!("{} accepted", m.name));
+        } else if self.p().mission == MState::None {
+            // Going up the ramp with nothing picked offers a mission, so a good shot is never wasted.
+            let i = (self.rand() * 3.0) as usize % 3; self.select_mission(i);
         } else { self.count(Ramp, 1); }
     }
     fn sink_in(&mut self, s: Sink) {
@@ -412,7 +429,7 @@ impl Sim {
         if self.phase != Phase::Play { self.deploy(); return; }
         if !self.tilted && self.save_t > 0.0 {
             self.stat("ball save"); let l = if self.rand() < 0.5 { Line::Doogle } else { Line::DougieDee }; self.shout(l); self.deploy(); self.save_t = 0.0; self.launched = true;
-            self.snd(Snd::Reflex, 0.8); self.say("Ball saved. Re-deploy"); return;
+            self.snd(Snd::Reflex, 0.8); self.say_now("Ball saved. Launch it again"); return;
         }
         self.stat("drain");
         self.snd(Snd::Drain, 0.9);
@@ -420,14 +437,14 @@ impl Sim {
         self.shout(if self.ball_t < 15.0 * PACE { Line::BushLeague } else { Line::GetGunked });
         self.ball = Ball::Gone;
         let total = if self.tilted { 0 } else { self.p().bonus };
-        self.say(if self.tilted { "Tilt: no bonus".to_string() } else { format!("End of ball bonus: {}", commas(total)) });
+        self.say_now(if self.tilted { "Tilt: no bonus".to_string() } else { format!("End of ball bonus: {}", commas(total)) });
         self.phase = Phase::BonusCount { t: 2.6, total };
     }
     fn next_ball(&mut self, total: u64) {
         self.pm().score += total;
         if self.p().extra > 0 {
             self.pm().extra -= 1;
-            self.phase = Phase::Play; self.new_ball(); self.say("Shoot again"); return;
+            self.phase = Phase::Play; self.new_ball(); self.say_now("Extra ball! Shoot again"); return;
         }
         let was = self.p().ball;
         if was >= BALLS { self.pm().done = true; } else { self.pm().ball += 1; }
@@ -437,24 +454,24 @@ impl Sim {
             if !self.players[c].done {
                 self.cur = c; self.phase = Phase::Play; self.new_ball();
                 let b = self.p().ball;
-                self.say(if n > 1 { format!("Player {}, ball {}", c + 1, b) } else { format!("Ball {} of {}", b, BALLS) });
+                self.say_now(if n > 1 { format!("Player {}, ball {}", c + 1, b) } else { format!("Ball {} of {}", b, BALLS) });
                 return;
             }
         }
-        self.phase = Phase::Over; self.deploy(); self.snd(Snd::GameOver, 0.9); self.shout(Line::MrPoopyButthole); self.say("Game over. Press F2 or Enter to play again");
+        self.phase = Phase::Over; self.deploy(); self.snd(Snd::GameOver, 0.9); self.shout(Line::MrPoopyButthole); self.say_now("Game over. Press F2 or Enter to play again");
     }
 
     // ---------------------------------------------------------------- physics
     fn nudge(&mut self, d: V2) {
         self.shake = d * 0.28;
-        if self.phase != Phase::Play || self.tilted { return; }
+        if self.phase != Phase::Play || self.tilted || self.in_lane() { return; }
         self.snd(Snd::Nudge, 0.7);
         if self.ball == Ball::Free && !self.in_lane() { self.vel += d * 7.0; }
         self.tilt += 1.0;
         if self.tilt > TILT_LIMIT {
-            self.tilted = true; self.stat("tilt"); self.snd(Snd::Tilt, 1.0); self.shout(Line::Douglas); self.say("TILT!");
+            self.tilted = true; self.stat("tilt"); self.snd(Snd::Tilt, 1.0); self.shout(Line::Douglas); self.say_now("TILT!");
             self.pm().mission = MState::None;
-        } else if self.tilt > TILT_LIMIT - 1.0 { self.snd(Snd::Reflex, 0.8); self.say("Warning: tilt"); self.shout(Line::AfterSchool); }
+        } else if self.tilt > TILT_LIMIT - 1.0 { self.snd(Snd::Reflex, 0.8); self.say_now("Warning: tilt"); self.shout(Line::AfterSchool); }
     }
 
     /// Resolve a contact. `n` points at the ball, `sv` is the surface velocity there. Returns impact speed.
@@ -565,7 +582,7 @@ impl Sim {
 
     fn step_ramp(&mut self, s: f64, v: f64, scored: bool) {
         let (_, _, dir, dz) = self.table.ramp_at(s);
-        let mut v = v + (-G * dir.y - 90.0 * dz) * DT;
+        let mut v = v + (-G * dir.y - RAMP_CLIMB * dz) * DT;
         v -= v * 0.15 * DT;
         let len = self.table.ramp_len;
         if s > len * 0.8 && v > 14.0 { v -= 200.0 * DT; }
@@ -651,12 +668,12 @@ impl Sim {
         if !self.launched && self.phase == Phase::Play && p.x < 18.0 && p.y > 24.0 { self.launched = true; self.save_t = 10.0 * PACE; self.skill_t = 6.0; }
         if p.y < -1.0 { self.drain(); return; }
         if p.y < 1.9 && (p.x - MAW.x).abs() < 2.3 && self.vel.y < 0.0 {
-            let save = self.phase == Phase::Play && !self.tilted && self.p().tongue_ready;
+            let save = self.phase == Phase::Play && !self.tilted && self.p().tongue_ready && self.save_t <= 0.0; // ball save goes first
             self.stat(if save { "tongue grab (save)" } else { "tongue grab" });
             if !save { self.shout(Line::Ligma); }
             self.snd(Snd::SinkIn, 0.8); self.ball = Ball::Tongue { t: 0.0, from: p, save }; return;
         }
-        if prev.y < RAMP_MOUTH.y && p.y >= RAMP_MOUTH.y && p.x > 5.4 && p.x < 7.0 && self.vel.y > 0.0 {
+        if prev.y < RAMP_MOUTH.y && p.y >= RAMP_MOUTH.y && p.x > 5.2 && p.x < 7.2 && self.vel.y > 0.0 {
             let v = self.vel.y * 0.97; self.stat("ramp entry"); self.shout(Line::Peener);
             self.ball = Ball::Ramp { s: 0.01, v, scored: false }; return;
         }
@@ -704,6 +721,7 @@ impl Sim {
         let f = &mut self.flash;
         for t in f.attack.iter_mut().chain(&mut f.launchb).chain(&mut f.sling).chain(&mut f.mission).chain(&mut f.hazard).chain(&mut f.medal).chain(&mut f.kick) { dec(t); }
         dec(&mut f.post); dec(&mut self.sink_cd); dec(&mut self.wall_cd); dec(&mut self.info_t);
+        if self.info_t < 2.6 { if let Some(m) = self.queue.pop_front() { self.info = m; self.info_t = 4.0; } }
         if let Phase::BonusCount { t, total } = self.phase {
             if (t * 9.0) as i32 != ((t - DT) * 9.0) as i32 && total > 0 && t > 0.9 { self.snd(Snd::BonusTick, 0.4); }
             if t <= DT { self.next_ball(total); } else { self.phase = Phase::BonusCount { t: t - DT, total }; }
@@ -712,7 +730,8 @@ impl Sim {
         if self.drop_reset > 0.0 { self.drop_reset -= DT; if self.drop_reset <= 0.0 { self.drops = [true; 3]; self.snd(Snd::Drop, 0.6); } }
         if self.phase != Phase::Play || self.in_lane() { return; }
         self.ball_t += DT;
-        dec(&mut self.save_t); dec(&mut self.post_t); dec(&mut self.well_t);
+        if !matches!(self.ball, Ball::Tongue { .. }) { dec(&mut self.save_t); }
+        dec(&mut self.post_t); dec(&mut self.well_t);
         if self.skill_t > 0.0 { self.skill_t -= DT; if self.skill_t <= 0.0 { self.skill = None; } }
         if self.mult > 0 { self.mult_t -= DT; if self.mult_t <= 0.0 { self.mult -= 1; self.mult_t = 30.0; } }
         for i in 0..2 {
@@ -742,6 +761,7 @@ impl Sim {
                 else { self.bot_wait = 0.8; self.bot_pull = 0.45 + 0.54 * self.rand(); }
             }
         }
+        if self.bot_skill > 0.0 { self.bot_aimed(&mut inp); return inp; }
         for s in 0..2 {
             self.bot_hold[s] -= DT; self.bot_cd[s] -= DT;
             if self.ball == Ball::Free && self.bot_cd[s] <= 0.0 {
@@ -757,6 +777,27 @@ impl Sim {
         }
         inp
     }
+    /// A steadier player: lets the ball roll and flips at a chosen spot, with
+    /// aim that gets shakier as skill drops.
+    fn bot_aimed(&mut self, inp: &mut Input) {
+        for s in 0..2 {
+            self.bot_hold[s] -= DT; self.bot_cd[s] -= DT;
+            let sx = if s == 0 { 1.0 } else { -1.0 };
+            let u = (self.pos.x - FLIP_PIVOT[s].x) * sx;
+            let (d, _) = flipper_dist(s, self.flip_a[s], self.pos);
+            if self.ball == Ball::Free && self.bot_cd[s] <= 0.0 && self.bot_hold[s] <= 0.0 && self.pos.y > 3.2 && u > 0.2 && u < 3.3 {
+                if self.bot_aim == 0.0 { self.bot_aim = 1.15 + 1.45 * self.rand() + (self.rand() - 0.5) * 1.6 * (1.0 - self.bot_skill); }
+                // Reacts to where the ball will be a moment from now.
+                let soon = u + self.vel.x * sx * 0.012;
+                if d < 0.75 && self.vel.y < 3.0 && (soon >= self.bot_aim || self.vel.y < -28.0) { self.bot_hold[s] = 0.17; self.bot_cd[s] = 0.3; self.bot_aim = 0.0; self.stat("bot flip"); }
+            }
+            inp.flip[s] = self.bot_hold[s] > 0.0;
+        }
+        // Save a ball heading between the flippers with a nudge now and then.
+        if self.ball == Ball::Free && self.tilt < 0.3 && self.pos.y < 9.0 && self.pos.y > 7.0 && (self.pos.x - MAW.x).abs() < 0.7 && self.vel.y < -12.0 && self.rand() < 0.004 * self.bot_skill {
+            inp.nudge = Some(v2(if self.pos.x < MAW.x { -1.0 } else { 1.0 }, 0.25));
+        }
+    }
 }
 
 pub fn commas(n: u64) -> String {
@@ -769,7 +810,7 @@ pub fn commas(n: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn sim(seed: u64) -> Sim { let mut s = Sim::new(seed.wrapping_mul(0x9E3779B97F4A7C15)); s.start_game(1); s }
+    fn sim(seed: u64) -> Sim { let mut s = Sim::new(seed.wrapping_mul(0x9E3779B97F4A7C15)); s.start_game(1); s.info_t = 0.0; s }
 
     #[test]
     fn full_games_are_healthy() {
@@ -792,6 +833,40 @@ mod tests {
         }
         assert!(all.get("stuck").copied().unwrap_or(0) < 20, "ball sticks too often");
     }
+    /// Not a check: plays many games on all cores and reports how they feel. Run with `cargo test --release survey -- --ignored --nocapture`.
+    #[test] #[ignore]
+    fn survey() {
+        for skill in [0.0, 1.0] {
+            let runs: Vec<_> = std::thread::scope(|sc| { let js: Vec<_> = (0..6u64).map(|t| sc.spawn(move || {
+                let mut out = vec![]; for g in 0..15 {
+                    let mut s = sim(1000 + t * 1000 + g); s.bot_skill = skill;
+                    let (mut balls, mut last, mut b0) = (vec![], None::<&str>, 0.0); let mut nest = vec![]; let (mut inn, mut h0, mut after) = (0.0, 0u32, None::<f64>); let mut fate = std::collections::BTreeMap::<&str, u32>::new(); let mut lost = std::collections::BTreeMap::<String, u32>::new();
+                    let mut drains = 0; let mut n = 0u64; let mut feature = "launch"; let mut seen = s.stats.clone();
+                    while s.phase != Phase::Over && n < 2400 * 3600 {
+                        let i = s.autopilot(); s.step(&i); s.fx.clear(); n += 1;
+                        let hits = s.stats.get("launch bumper").copied().unwrap_or(0);
+                        let inside = s.ball == Ball::Free && s.pos.x < 4.9 && s.pos.y > 21.5;
+                        if inside { if inn == 0.0 { h0 = hits; } inn += DT / PACE; } else if inn > 0.0 { nest.push((inn, hits - h0)); inn = 0.0; if s.pos.y < 21.6 && s.ball == Ball::Free { after = Some(0.0); } }
+                        if let Some(t) = &mut after { *t += DT / PACE; let f = if s.pos.x < 1.7 && s.pos.y < 11.0 { Some("left outlane") } else if s.pos.x > 16.8 && s.pos.x < 18.5 && s.pos.y < 11.0 { Some("right outlane") } else if (0..2).any(|k| flipper_dist(k, s.flip_a[k], s.pos).0 < BALL_R + 0.05) { Some("reaches a flipper") } else if s.pos.y < 3.0 { Some("straight down the middle") } else if s.pos.y > 24.0 { Some("back up top") } else if *t > 8.0 { Some("elsewhere") } else { None }; if let Some(f) = f { *fate.entry(f).or_insert(0) += 1; after = None; } }
+                        if n % 24 == 0 { for f in ["attack bumper", "launch bumper", "slingshot", "wormhole", "hyperspace", "kickback", "mission target", "hazard target", "medal target", "drop target", "ramp"] { if s.stats.get(f) != seen.get(f) { feature = f; } } seen = s.stats.clone(); }
+                        if s.ball == Ball::Free && s.pos.y < 7.0 { if s.pos.x < 1.7 { last = Some("left outlane"); } else if s.pos.x > 16.8 && s.pos.x < 18.5 { last = Some("right outlane"); } else if s.pos.y > 5.0 { last = Some("middle"); } }
+                        let d = s.stats.get("drain").copied().unwrap_or(0);
+                        if d > drains { drains = d; balls.push(s.ball_t / PACE - b0); b0 = 0.0; *lost.entry(format!("lost by {}", last.unwrap_or("?"))).or_insert(0) += 1; *lost.entry(format!("after {feature}")).or_insert(0) += 1; }
+                    }
+                    out.push((s.p().score, s.p().rank, balls, nest, fate, lost, s.stats.clone(), s.time / PACE));
+                } out })).collect(); js.into_iter().flat_map(|j| j.join().unwrap()).collect() });
+            let g = runs.len(); let mut sc: Vec<u64> = runs.iter().map(|r| r.0).collect(); sc.sort();
+            let mut b: Vec<f64> = runs.iter().flat_map(|r| r.2.clone()).collect(); b.sort_by(f64::total_cmp); let q = |v: &[f64], k: f64| v[((v.len() - 1) as f64 * k) as usize];
+            println!("\n===== skill {skill}: {g} games, {} balls. ball seconds p10 {:.0} p25 {:.0} p50 {:.0} p75 {:.0} p90 {:.0}; under 10 s {:.0}%; game {:.0} s", b.len(), q(&b, 0.1), q(&b, 0.25), q(&b, 0.5), q(&b, 0.75), q(&b, 0.9), 100.0 * b.iter().filter(|x| **x < 10.0).count() as f64 / b.len() as f64, runs.iter().map(|r| r.7).sum::<f64>() / g as f64);
+            println!("score p10 {} p50 {} p90 {} max {}; ranks {:?}", commas(sc[g / 10]), commas(sc[g / 2]), commas(sc[g * 9 / 10]), commas(sc[g - 1]), (0..9).map(|k| runs.iter().filter(|r| r.1 == k).count()).collect::<Vec<_>>());
+            let mut nt: Vec<f64> = runs.iter().flat_map(|r| r.3.iter().map(|x| x.0)).collect(); nt.sort_by(f64::total_cmp); let nh: Vec<u32> = runs.iter().flat_map(|r| r.3.iter().map(|x| x.1)).collect();
+            println!("nest: {} visits ({:.1}/game), secs p50 {:.1} p90 {:.1} max {:.1}; hits mean {:.1}, share with 0/1/2/3/4/5+ hits {:?}", nt.len(), nt.len() as f64 / g as f64, q(&nt, 0.5), q(&nt, 0.9), q(&nt, 1.0), nh.iter().sum::<u32>() as f64 / nh.len() as f64, (0..6).map(|k| 100 * nh.iter().filter(|h| (**h).min(5) == k).count() / nh.len()).collect::<Vec<_>>());
+            for w in 4..6 { let mut m = std::collections::BTreeMap::<String, u32>::new(); for r in &runs { if w == 4 { for (k, v) in &r.4 { *m.entry(format!("nest exit: {k}")).or_insert(0) += v; } } else { for (k, v) in &r.5 { *m.entry(k.clone()).or_insert(0) += v; } } }
+                let t: u32 = m.values().sum(); let t = if w == 5 { t / 2 } else { t }; for (k, v) in m { println!("  {k}: {}%", v * 100 / t.max(1)); } }
+            let mut all = std::collections::BTreeMap::<String, u32>::new(); for r in &runs { for (k, v) in &r.6 { *all.entry(k.clone()).or_insert(0) += v; } }
+            println!("{}", all.iter().filter(|(k, _)| !k.starts_with("voice") && !k.starts_with("stuck at")).map(|(k, v)| format!("{k} {:.2}", *v as f64 / g as f64)).collect::<Vec<_>>().join(", "));
+        }
+    }
     /// The nest left of the ramp should spit balls out promptly, in real seconds at normal speed.
     #[test]
     fn left_bumpers_do_not_hog_the_ball() {
@@ -810,6 +885,7 @@ mod tests {
         stays.sort_by(|a, b| a.0.total_cmp(&b.0)); let k = stays.len();
         println!("left nest: {k} visits, typical {:.1} s, slowest tenth {:.1} s, worst {:.1} s, mean hits {:.1}", stays[k / 2].0, stays[k * 9 / 10].0, stays[k - 1].0, stays.iter().map(|s| s.1 as f64).sum::<f64>() / k as f64);
         assert!(stays[k * 9 / 10].0 < 3.0 && stays[k - 1].0 < 6.0, "nest holds the ball too long");
+        assert!(stays.iter().map(|s| s.1 as f64).sum::<f64>() / k as f64 > 4.0, "nest drops the ball too easily");
     }
     #[test]
     fn plunge_strength_matters() {
@@ -867,6 +943,7 @@ mod tests {
     #[test]
     fn tilt_kills_flippers_and_bonus() {
         let mut s = sim(1);
+        s.pos = v2(9.0, 20.0);
         for _ in 0..3 { s.step(&Input { nudge: Some(v2(1.0, 0.0)), ..Default::default() }); }
         assert!(s.tilted && s.stats.contains_key("voice Douglas"));
         let score = s.p().score;
@@ -895,6 +972,17 @@ mod tests {
         let mut s = sim(9); s.pm().tongue_ready = true; s.tilted = true; drop(&mut s);
         for _ in 0..2400 * 2 { s.step(&Input::default()); }
         assert!(matches!(s.phase, Phase::BonusCount { total: 0, .. }) && s.p().tongue_ready);
+    }
+    #[test]
+    fn messages_wait_and_ball_save_is_honoured() {
+        let mut s = sim(2); s.say("one"); s.say("two"); assert_eq!(s.info, "one");
+        for _ in 0..2400 * 2 { s.step(&Input::default()); } assert_eq!(s.info, "two");
+        // Nudging a ball that has not been launched is harmless.
+        for _ in 0..6 { s.step(&Input { nudge: Some(v2(0.0, 1.0)), ..Default::default() }); } assert!(!s.tilted);
+        // Swallowed with a sliver of ball save left: the ball comes back, and the tongue still owes its favour.
+        s.pm().tongue_ready = true; s.launched = true; s.save_t = 0.3; s.pos = v2(9.3, 1.95); s.vel = v2(0.0, -8.0);
+        for _ in 0..2400 * 2 { s.step(&Input::default()); }
+        assert!(s.phase == Phase::Play && s.in_lane() && s.p().tongue_ready);
     }
     #[test]
     fn mission_flow_and_promotion() {

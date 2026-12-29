@@ -35,7 +35,7 @@ pub fn lights(s: &Sim) -> Vec<Light> {
     add(6.2, 17.45, 0.34, orange, if offered { blink(3.0) } else { guide(Kind::Ramp, 0.0) });
     for i in 0..5 { add(16.98, 20.4 + 0.5 * i as f64, 0.17, violet, if i < p.hyper { 1.0 } else if i == 0 { guide(Kind::Hyper, 0.0) } else { 0.0 }); }
     for i in 0..2 {
-        let x = if i == 0 { 0.85 } else { FIELD_W - 0.85 };
+        let x = OUTLANE[i].x;
         add(x, 8.3, 0.3, green, if p.kickback[i] { 1.0 } else { 0.0 });
     }
     for i in 0..PROG_NEEDED {
@@ -186,6 +186,8 @@ impl Renderer {
         for c in &t.cols {
             if let Shape::Seg { a, b, r } = c.shape {
                 match c.id {
+                    // Flaps the ball can pass one way.
+                    Id::Rubber if c.one_way.is_some() => m.capsule(a, b, 0.09, 0.18, 0.42, [0.62, 1.0, 0.25], [0.30, 0.62, 0.08]),
                     Id::Metal => {
                         let outer = a.x < 0.0 || a.x > 20.0 || (a.x == 18.5 && b.x == 18.5);
                         if outer { m.capsule(a, b, r, 0.0, 1.0, SLIME, [0.24, 0.12, 0.26]); } else { m.capsule(a, b, r, 0.0, 0.85, SLIME, [0.42, 0.40, 0.26]); }
@@ -340,6 +342,12 @@ impl Renderer {
             disc(&mut l1, l.p, l.r, 0.02, Color::new(c[0], c[1], c[2], l.on));
             glow(&mut l2, l.p, l.r * 3.2, 0.03, Color::new(l.col[0], l.col[1], l.col[2], 0.6 * l.on));
         } }
+        // Bumpers a mission is asking for throb.
+        if let (MState::Active { tier, idx, step, .. }, Phase::Play) = (s.p().mission, s.phase) {
+            let a = 0.35 + 0.35 * (s.time * 7.0).sin() as f32; let want = MISSIONS[tier][idx].steps[step].0;
+            if want == Kind::Attack { for c in ATTACK { glow(&mut l2, c, 2.2, 0.035, Color::new(1.0, 0.85, 0.2, a)); } }
+            if want == Kind::LaunchB { for c in LAUNCHB { glow(&mut l2, c, 1.2, 0.035, Color::new(1.0, 0.85, 0.2, a)); } }
+        }
         for (i, &t) in s.flash.attack.iter().enumerate() { if t > 0.0 { glow(&mut l2, ATTACK[i], 2.6, 0.04, Color::new(1.0, 0.1, 0.1, 0.95)); } }
         for (i, &t) in s.flash.launchb.iter().enumerate() { if t > 0.0 { glow(&mut l2, LAUNCHB[i], 1.5, 0.04, Color::new(1.0, 0.7, 0.3, 0.9)); } }
         if s.ball != Ball::Gone && s.z >= 0.0 { // ball shadow, sliding away as it climbs the ramp
@@ -542,15 +550,27 @@ impl Renderer {
         let p = s.p(); let game = !matches!(s.phase, Phase::Attract);
         // Scores.
         boxed(y + 21.0 * u, 23.0 * u);
-        if game {
+        // After the last ball the final scores and the high score table take turns.
+        let table = s.phase == Phase::Over && (get_time() * 0.25) as i64 % 2 == 1;
+        // The end-of-ball bonus visibly pours into the score.
+        let pour = |i: usize| match s.phase { Phase::BonusCount { t, total } if i == s.cur => (total as f64 * ((2.4 - t) / 1.5).clamp(0.0, 1.0)) as u64 / 10 * 10, _ => 0 };
+        if game && !table {
             self.text(&format!("BALL {}", p.ball.min(3)), x + 4.0 * u, y + 25.6 * u, 3.6 * u, WHITE);
             let e = if p.extra > 0 { format!("EXTRA BALL x{}", p.extra) } else { String::new() };
             self.text(&e, x + w - 4.0 * u - self.width(&e, 2.8 * u), y + 25.2 * u, 2.8 * u, gold);
             let n = s.players.len();
-            if n == 1 { self.center(&commas(p.score), cx, y + 36.5 * u, 8.0 * u, gold); }
+            if n == 1 { let v = p.score + pour(s.cur); self.center(&commas(v), cx, y + 35.4 * u, 8.0 * u, gold);
+                // The next score to beat.
+                let (line, c) = match scores.iter().rev().find(|q| q.1 > v) {
+                    Some((n, q)) => (format!("BEAT {}: {}", n, commas(*q)), cy),
+                    None if scores.is_empty() => (String::new(), dim),
+                    None => ("NEW BEST SCORE!".to_string(), if (get_time() * 3.0) as i64 % 2 == 0 { gold } else { Color::new(1.0, 0.5, 0.65, 1.0) }),
+                };
+                self.center(&line, cx, y + 41.0 * u, 2.6 * u, c);
+            }
             else { for (i, q) in s.players.iter().enumerate() {
                 let c = if i == s.cur { gold } else { dim }; let ty = y + (30.0 + 4.0 * i as f32) * u;
-                self.text(&format!("P{}", i + 1), x + 4.0 * u, ty, 3.6 * u, c); let t = commas(q.score); self.text(&t, x + w - 4.0 * u - self.width(&t, 3.6 * u), ty, 3.6 * u, c);
+                self.text(&format!("P{}", i + 1), x + 4.0 * u, ty, 3.6 * u, c); let t = commas(q.score + pour(i)); self.text(&t, x + w - 4.0 * u - self.width(&t, 3.6 * u), ty, 3.6 * u, c);
             } }
         } else {
             self.center("HIGH SCORES", cx, y + 25.2 * u, 3.4 * u, gold);
@@ -563,21 +583,31 @@ impl Renderer {
             draw_rectangle(x + (14.0 + k as f32 * 2.6) * u, row(i) - 2.0 * u, 2.1 * u, 2.1 * u, if game && fill > k as f32 / 10.0 { col(k) } else { Color::new(0.20, 0.09, 0.22, 1.0) });
         };
         self.text("RANK", x + 3.0 * u, row(0), 2.6 * u, dim); self.text(RANKS[p.rank], x + 14.0 * u, row(0) + 0.1 * u, 3.2 * u, WHITE);
+        if game && p.rank + 1 < RANKS.len() { let t = format!("{}/{}", p.prog, PROG_NEEDED); self.text(&t, x + w - 3.0 * u - self.width(&t, 2.4 * u), row(0), 2.4 * u, dim); }
         self.text("FUEL", x + 3.0 * u, row(1), 2.6 * u, dim); bar(1, p.fuel as f32 / 100.0, &|k| if k < 2 { RED } else if k < 5 { gold } else { GREEN });
         self.text("TONGUE", x + 3.0 * u, row(2), 2.3 * u, dim);
         if p.tongue_ready && game { self.text("LIKES YOU!", x + 14.0 * u, row(2) + 0.1 * u, 3.2 * u, if (s.time * 3.0) as i64 % 2 == 0 { gold } else { Color::new(1.0, 0.5, 0.65, 1.0) }); }
         else { bar(2, p.fed as f32 / p.hunger as f32, &|_| Color::new(1.0, 0.42, 0.58, 1.0)); }
         self.text("FIELD", x + 3.0 * u, row(3), 2.6 * u, dim); self.text(&format!("{}x", MULTS[s.mult]), x + 14.0 * u, row(3) + 0.1 * u, 3.2 * u, if s.mult > 0 { gold } else { WHITE });
+        if game && s.mult > 0 { draw_rectangle(x + 14.0 * u, row(3) + 0.7 * u, 5.5 * u * (s.mult_t / 30.0).clamp(0.0, 1.0) as f32, 0.5 * u, gold); }
         self.text("JACKPOT", x + 21.0 * u, row(3), 2.6 * u, dim); self.text(&commas(p.jackpot), x + 34.0 * u, row(3) + 0.1 * u, 3.0 * u, WHITE);
         // Info and mission boxes.
         boxed(y + 59.6 * u, 10.9 * u);
         if s.tilted { self.center("TILTED, LOSER", cx, y + 66.8 * u, 6.0 * u, RED); }
         else if s.info_t > 0.0 { self.wrap(&s.info, x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, gold); }
-        else if game && s.in_lane() { self.wrap("Hold SPACE to pull the plunger. Release to launch", x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, cy); }
+        else if game && s.in_lane() { self.wrap(&if s.skill.is_some() { format!("Hold SPACE to launch. Flashing lane pays {}", commas(25_000 * (p.rank as u64 + 1))) } else { "Hold SPACE, release to launch".to_string() }, x + 4.0 * u, y + 63.4 * u, w - 8.0 * u, 3.1 * u, cy); }
+        else if s.phase == Phase::Play {
+            let secs = |t: f64| (t / PACE).ceil() as u32;
+            let mut on = vec![];
+            if s.save_t > 0.0 && s.launched { on.push(format!("BALL SAVE {}", secs(s.save_t))); }
+            if s.well_t > 0.0 { on.push(format!("GRAVITY WELL OPEN {}", secs(s.well_t))); }
+            if s.post_t > 0.0 { on.push(format!("CENTER POST {}", secs(s.post_t))); }
+            for (i, t) in on.iter().take(2).enumerate() { self.center(t, cx, y + (64.4 + 4.0 * i as f32) * u, 3.1 * u, cy); }
+        }
         boxed(y + 72.0 * u, 14.5 * u);
         let (head, body) = match (game, p.mission) {
             (false, _) => ("FRESH MEAT".to_string(), "Press ENTER to play, or 2, 3 or 4 for more players".to_string()),
-            (_, MState::None) => ("FEED ME".into(), "Hit a mission target to select a mission".into()),
+            (_, MState::None) => ("FEED ME".into(), "Hit a yellow target on the left wall to pick a mission".into()),
             (_, MState::Offered(t, i)) => (MISSIONS[t][i].name.to_uppercase(), "Shoot the launch ramp to accept".into()),
             (_, MState::Active { tier, idx, step, left }) => { let m = &MISSIONS[tier][idx]; (m.name.to_uppercase(), format!("{}{}", m.steps[step].2, if m.steps[step].1 > 1 { format!(": {left} to go") } else { String::new() })) }
         };
