@@ -309,7 +309,7 @@ impl Sim {
                 if self.p().relane == [true; 3] {
                     self.pm().relane = [false; 3];
                     let l = (self.p().attack_lv + 1).min(3); self.pm().attack_lv = l; self.lv_t[0] = 60.0;
-                    self.award(5000); self.say("Eyeball bumpers upgraded");
+                    self.award(5000); self.say("Eyeball bumpers upgraded"); self.shout(Line::GnarGar);
                 }
             }
             1 => {
@@ -318,16 +318,16 @@ impl Sim {
                 if self.p().lalane == [true; 3] {
                     self.pm().lalane = [false; 3];
                     let l = (self.p().launch_lv + 1).min(3); self.pm().launch_lv = l; self.lv_t[1] = 60.0;
-                    self.award(5000); self.say("Pustule bumpers upgraded");
+                    self.award(5000); self.say("Pustule bumpers upgraded"); self.shout(Line::GnarGar);
                 }
             }
             2 => { self.stat("return lane"); self.snd(Snd::Rollover, 0.6); self.award(5000); }
-            3 => { self.stat("outlane"); self.snd(Snd::Rollover, 0.6); self.award(20_000); }
+            3 => { if !self.p().kickback[i] { self.shout(Line::Frick); } self.stat("outlane"); self.snd(Snd::Rollover, 0.6); self.award(20_000); }
             _ => {
                 self.stat("fuel cell"); self.snd(Snd::Rollover, 0.6); self.award(500); self.count(Fuel, 1);
                 self.pm().fuel_lit[i] = true;
                 let f = (self.p().fuel + 20.0).min(100.0); self.pm().fuel = f;
-                if self.p().fuel_lit == [true; 3] { self.pm().fuel_lit = [false; 3]; self.pm().fuel = 100.0; self.award(10_000); self.say("Fully refueled: 10,000"); }
+                if self.p().fuel_lit == [true; 3] { self.pm().fuel_lit = [false; 3]; self.pm().fuel = 100.0; self.award(10_000); self.say("Fully refueled: 10,000"); self.shout(Line::HolyConnoli); }
             }
         }
     }
@@ -338,7 +338,7 @@ impl Sim {
         if let MState::Offered(tier, idx) = self.p().mission {
             let m = &MISSIONS[tier][idx];
             self.pm().mission = MState::Active { tier, idx, step: 0, left: m.steps[0].1 };
-            self.stat("mission start"); self.snd(Snd::MissionStart, 0.9);
+            self.stat("mission start"); self.shout(Line::SickoMode); self.snd(Snd::MissionStart, 0.9);
             self.say(format!("{} accepted", m.name));
         } else { self.count(Ramp, 1); }
     }
@@ -347,9 +347,10 @@ impl Sim {
         self.snd(Snd::SinkIn, 0.8);
         let mut hold = 0.9;
         match s {
-            Sink::Worm(_) => { self.stat("wormhole"); self.shout(Line::TrippyNicky); self.award(2000); self.count(Worm, 1); }
+            Sink::Worm(_) => { self.stat("wormhole"); let l = if self.rand() < 0.5 { Line::TrippyNicky } else { Line::TripularNicholas }; self.shout(l); self.award(2000); self.count(Worm, 1); }
             Sink::Hyper => {
                 self.stat("hyperspace"); hold = 1.3;
+                self.shout(Line::FunkyButtluvin);
                 if !self.tilted {
                     self.count(Hyper, 1);
                     let l = self.p().hyper; self.pm().hyper = (l + 1) % 5; self.hyper_t = 60.0;
@@ -362,7 +363,7 @@ impl Sim {
                     }
                 }
             }
-            Sink::Well => { self.stat("gravity well"); self.shout(Line::TrippyNicky); hold = 1.6; self.award(150_000); self.say("Gravity well: 150,000"); self.well_t = 0.0; self.count(Well, 1); }
+            Sink::Well => { self.stat("gravity well"); self.shout(Line::TripularNicholas); hold = 1.6; self.award(150_000); self.say("Gravity well: 150,000"); self.well_t = 0.0; self.count(Well, 1); }
         }
         self.ball = Ball::Held { sink: s, t: hold };
     }
@@ -384,7 +385,7 @@ impl Sim {
     fn drain(&mut self) {
         if self.phase != Phase::Play { self.deploy(); return; }
         if !self.tilted && self.save_t > 0.0 {
-            self.stat("ball save"); self.shout(Line::Doogle); self.deploy(); self.save_t = 0.0; self.launched = true;
+            self.stat("ball save"); let l = if self.rand() < 0.5 { Line::Doogle } else { Line::DougieDee }; self.shout(l); self.deploy(); self.save_t = 0.0; self.launched = true;
             self.snd(Snd::Reflex, 0.8); self.say("Ball saved. Re-deploy"); return;
         }
         self.stat("drain");
@@ -589,7 +590,7 @@ impl Sim {
         if !self.launched && self.phase == Phase::Play && p.x < 18.0 && p.y > 24.0 { self.launched = true; self.save_t = 10.0 * PACE; self.skill_t = 6.0; }
         if p.y < -1.0 { self.drain(); return; }
         if prev.y < RAMP_MOUTH.y && p.y >= RAMP_MOUTH.y && p.x > 5.4 && p.x < 7.0 && self.vel.y > 0.0 {
-            let v = self.vel.y * 0.97; self.stat("ramp entry");
+            let v = self.vel.y * 0.97; self.stat("ramp entry"); self.shout(Line::Peener);
             self.ball = Ball::Ramp { s: 0.01, v, scored: false }; return;
         }
         for i in 0..2 {
@@ -612,7 +613,7 @@ impl Sim {
         if now != self.in_roll { self.in_roll = now; if let Some(k) = now { self.roll(k); } }
         for s in 0..2 {
             if (p.x - OUTLANE[s].x).abs() < 0.8 && p.y < 7.2 && p.y > 3.0 && self.vel.y < 0.0 && !self.tilted && self.p().kickback[s] {
-                self.pm().kickback[s] = false; self.flash.kick[s] = 0.5; self.stat("kickback"); self.shout(Line::Doogle);
+                self.pm().kickback[s] = false; self.flash.kick[s] = 0.5; self.stat("kickback"); self.shout(Line::LeapingLizards);
                 self.vel = v2(0.0, 62.0); self.snd(Snd::Kickout, 0.9); self.say("Kickback! Hit the hazard targets to restore it");
             }
         }
@@ -659,7 +660,7 @@ impl Sim {
             let now = was - 100.0 / 90.0 * DT;
             self.pm().fuel = now;
             if was >= 20.0 && now < 20.0 { self.snd(Snd::Reflex, 0.8); self.say("Fuel low! Roll over fuel cells or take the ramp"); }
-            if now <= 0.0 { self.pm().fuel = 100.0; self.pm().mission = MState::None; self.stat("mission aborted"); self.snd(Snd::Tilt, 0.5); self.say("Out of fuel. Mission aborted"); }
+            if now <= 0.0 { self.pm().fuel = 100.0; self.pm().mission = MState::None; self.stat("mission aborted"); self.shout(Line::Frick); self.snd(Snd::Tilt, 0.5); self.say("Out of fuel. Mission aborted"); }
         }
     }
 
@@ -718,7 +719,7 @@ mod tests {
         println!("mean ball {:.0}s, scores min {} median {} max {}", secs / 120.0, scores[0], scores[20], scores[39]);
         for (k, v) in &all { println!("{k:20} {:.2}/game", *v as f64 / 40.0); }
         assert!(!all.contains_key("ESCAPED"));
-        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice YeeBoi"] {
+        for k in ["attack bumper", "launch bumper", "slingshot", "mission target", "hazard target", "medal target", "drop target", "re-entry lane", "launch lane", "return lane", "outlane", "fuel cell", "ramp", "wormhole", "hyperspace", "flag spin", "kickback", "ball save", "skill shot", "mission start", "voice FeedMe", "voice GetGunked", "voice Yolo", "voice TrippyNicky", "voice RedGold", "voice Doogle", "voice MrPoopyButthole", "voice Nasty", "voice Disgusting", "voice YeeBoi", "voice TripularNicholas", "voice DougieDee", "voice Peener", "voice GnarGar", "voice SickoMode", "voice FunkyButtluvin", "voice LeapingLizards", "voice HolyConnoli", "voice Frick"] {
             assert!(all.contains_key(k), "feature never reached: {k}");
         }
         assert!(all.get("stuck").copied().unwrap_or(0) < 20, "ball sticks too often");

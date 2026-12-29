@@ -91,10 +91,27 @@ async fn main() {
         while sim.phase != Phase::Over { let i = sim.autopilot(); sim.step(&i); }
         sim.fx.clear();
     }
+    // Developer aid: --perf compares frame times before and during the longest voice line, then exits.
+    let perf = args.iter().any(|a| a == "--perf");
+    let (mut calm, mut talk, mut asked) = (vec![], vec![], false);
+    let began = get_time();
+    gfx.warm_up();
     let mut frames = 0;
     loop {
         frames += 1;
         let dt = (get_frame_time() as f64).min(0.05);
+        if perf {
+            let t = get_time() - began; let ms = get_frame_time() * 1000.0;
+            if (2.0..5.0).contains(&t) { calm.push(ms); }
+            if t > 5.0 && !asked { asked = true; maw.request(voice::Line::YeeBoi, get_time() - 1.0); }
+            if t > 5.1 { if maw.speaking(get_time()).is_some() { talk.push(ms); } else {
+                for (n, v) in [("quiet", &mut calm), ("talking", &mut talk)] {
+                    v.sort_by(f32::total_cmp);
+                    println!("{n}: {} frames, typical {:.1} ms, slowest 1% {:.1} ms, worst {:.1} ms", v.len(), v[v.len() / 2], v[v.len() * 99 / 100], v[v.len() - 1]);
+                }
+                return;
+            } }
+        }
         let typing = !entry.is_empty();
         let mut inp = Input::default();
         if typing {

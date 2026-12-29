@@ -6,6 +6,8 @@ $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(22050, 'Sixtee
 $lines = [ordered]@{
   get_gunked = 'Get, gunked!'; yolo = 'Yoh, low!'; douglas = 'Douglas!'; trippy_nicky = 'Trippy, Nicky!'; red_gold = 'Red, gold!'
   doogle = 'Doogul!'; mr_poopy_butthole = 'Mister, Poopy, Butt hole!'; feed_me = 'Feed, me!'; nasty = 'Nasty!'; disgusting = 'Disgusting!'; yee = 'Yee!'; boi = 'Boy!'
+  tripular_nicholas = 'Trippular, Nicholas!'; dougie_dee = 'Duggy, Dee!'; peener = 'Hold onto your, peener!'; gnar_gar = 'Nar, gar!'
+  sicko_mode = 'Sicko, mode!'; funky_buttluvin = 'Funky, butt luvin!'; leaping_lizards = 'Leaping, lizards!'; holy_connoli = 'Holy, cannoli!'; frick = 'Frick!'
 }
 foreach ($k in $lines.Keys) {
   $text = $lines[$k] -replace ',', '<break time="40ms"/>'

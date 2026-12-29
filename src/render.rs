@@ -418,12 +418,22 @@ impl Renderer {
         let k = screen_dpi_scale();
         draw_text_ex(s, x, y, TextParams { font: self.font.as_ref(), font_size: (size * k).round().max(4.0) as u16, font_scale: 1.0 / k, color: c, ..Default::default() });
     }
-    /// The maw's words, bursting out of it and trembling.
+    /// The maw's words, bursting out of it and trembling. The letters are always rasterised at one size and
+    /// scaled: a new size every frame would rebuild the whole glyph texture each time and stall the game.
     pub fn shout(&self, s: &str, cx: f32, y: f32, u: f32, t: f32) {
-        let size = 8.6 * u * (0.6 + 0.4 * (t * 9.0).min(1.0)); let k = (57.0 * u / measure_text(s, self.big.as_ref(), 100, size / 100.0).width).min(1.0); let size = size * k;
-        let w = measure_text(s, self.big.as_ref(), 100, size / 100.0).width; let shake = 0.35 * u * (1.0 - t);
-        let c = Color::new(1.0, 0.16 + 0.5 * t, 0.10, ((1.0 - t) * 4.0).min(1.0));
-        self.heavy(s, cx - w / 2.0 + rand::gen_range(-shake, shake), y + rand::gen_range(-shake, shake), size, c);
+        const PX: u16 = 120;
+        let full = measure_text(s, self.big.as_ref(), PX, 1.0).width / PX as f32;
+        let size = (8.6 * u).min(57.0 * u / full.max(0.01)) * (0.6 + 0.4 * (t * 9.0).min(1.0));
+        let shake = 0.35 * u * (1.0 - t); let a = ((1.0 - t) * 4.0).min(1.0);
+        let (x, y) = (cx - full * size / 2.0 + rand::gen_range(-shake, shake), y + rand::gen_range(-shake, shake));
+        let put = |x: f32, y: f32, c: Color| { draw_text_ex(s, x, y, TextParams { font: self.big.as_ref(), font_size: PX, font_scale: size / PX as f32, color: c, ..Default::default() }); };
+        for i in 0..10 { let r = i as f32 * 0.628; put(x + r.cos() * size * 0.05, y + r.sin() * size * 0.05 + size * 0.02, Color::new(0.06, 0.16, 0.0, a)); }
+        put(x, y, Color::new(1.0, 0.16 + 0.5 * t, 0.10, a));
+    }
+    /// Draw every letter the maw uses once, invisibly, so its first words do not stall either.
+    pub fn warm_up(&self) {
+        let all: String = crate::voice::LINES.iter().map(|l| l.text()).collect();
+        self.shout(&all, -9000.0, -9000.0, 1.0, 0.5);
     }
     fn heavy(&self, s: &str, x: f32, y: f32, size: f32, c: Color) {
         let k = screen_dpi_scale();

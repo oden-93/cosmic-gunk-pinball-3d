@@ -3,16 +3,19 @@ use crate::audio::wav_bytes;
 use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound, stop_sound};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Line { GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi }
+pub enum Line { GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick }
 use Line::*;
 
-pub const LINES: [Line; 11] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi];
+pub const LINES: [Line; 20] = [GetGunked, Yolo, Douglas, TrippyNicky, RedGold, Doogle, MrPoopyButthole, FeedMe, Nasty, Disgusting, YeeBoi,
+    TripularNicholas, DougieDee, Peener, GnarGar, SickoMode, FunkyButtluvin, LeapingLizards, HolyConnoli, Frick];
 
 impl Line {
     pub fn text(self) -> &'static str {
         match self {
             GetGunked => "GET GUNKED!", Yolo => "YOLO!", Douglas => "DOUGLAS!", TrippyNicky => "TRIPPY NICKY!", RedGold => "RED GOLD!",
             Doogle => "DOOGLE!", MrPoopyButthole => "MR POOPY BUTTHOLE", FeedMe => "FEED ME!", Nasty => "NASTY!", Disgusting => "DISGUSTING!", YeeBoi => "YEEEEEEEEE BOIIIIIIIII!",
+            TripularNicholas => "TRIPULAR NICHOLAS!", DougieDee => "DOUGIE DEE!", Peener => "HOLD ONTO YOUR PEENER!", GnarGar => "GNAR GAR!", SickoMode => "SICKO MODE!", FunkyButtluvin => "FUNKY BUTTLUVIN!", LeapingLizards => "LEAPING LIZARDS!", HolyConnoli => "HOLY CONNOLI!", Frick => "FRICK!!",
         }
     }
     fn recording(self) -> &'static [u8] {
@@ -22,6 +25,15 @@ impl Line {
             RedGold => include_bytes!("../assets/voice/red_gold.wav"), Doogle => include_bytes!("../assets/voice/doogle.wav"),
             MrPoopyButthole => include_bytes!("../assets/voice/mr_poopy_butthole.wav"), FeedMe => include_bytes!("../assets/voice/feed_me.wav"),
             Nasty => include_bytes!("../assets/voice/nasty.wav"), Disgusting => include_bytes!("../assets/voice/disgusting.wav"), YeeBoi => include_bytes!("../assets/voice/yee.wav"),
+            TripularNicholas => include_bytes!("../assets/voice/tripular_nicholas.wav"),
+            DougieDee => include_bytes!("../assets/voice/dougie_dee.wav"),
+            Peener => include_bytes!("../assets/voice/peener.wav"),
+            GnarGar => include_bytes!("../assets/voice/gnar_gar.wav"),
+            SickoMode => include_bytes!("../assets/voice/sicko_mode.wav"),
+            FunkyButtluvin => include_bytes!("../assets/voice/funky_buttluvin.wav"),
+            LeapingLizards => include_bytes!("../assets/voice/leaping_lizards.wav"),
+            HolyConnoli => include_bytes!("../assets/voice/holy_connoli.wav"),
+            Frick => include_bytes!("../assets/voice/frick.wav"),
         }
     }
     /// Who gets to interrupt whom, and how long to wait so the line lands after its sound effect.
@@ -29,6 +41,7 @@ impl Line {
         match self {
             FeedMe => (5, 0.2), MrPoopyButthole => (4, 3.1), Douglas => (3, 0.9), GetGunked => (2, 1.6), RedGold => (2, 0.9), YeeBoi => (3, 1.0), Nasty => (2, 1.4),
             Yolo => (1, 0.25), Doogle => (1, 0.4), Disgusting => (1, 0.3), TrippyNicky => (1, 0.25),
+            TripularNicholas => (1, 0.25), DougieDee => (1, 0.4), Peener => (1, 0.1), GnarGar => (1, 0.2), SickoMode => (2, 1.0), FunkyButtluvin => (1, 0.5), LeapingLizards => (1, 0.15), HolyConnoli => (1, 0.2), Frick => (1, 0.05),
         }
     }
 }
@@ -156,6 +169,8 @@ pub struct Voice {
     /// Line being spoken, when it started and when it ends.
     speaking: Option<(Line, f64, f64)>,
     last: [f64; LINES.len()],
+    /// Minor lines stay quiet until this time, so he does not babble.
+    rest: f64,
 }
 
 impl Voice {
@@ -167,7 +182,7 @@ impl Voice {
         });
         let mut sounds = vec![];
         for x in &made { sounds.push(load_sound_from_bytes(&wav_bytes(x)).await.ok().map(|s| (s, x.len() as f64 / SR as f64))); }
-        Voice { on: true, sounds, pending: None, speaking: None, last: [-99.0; LINES.len()] }
+        Voice { on: true, sounds, pending: None, speaking: None, last: [-99.0; LINES.len()], rest: 0.0 }
     }
 
     /// Ask for a line. Only one plays at a time, and frequent ones are rationed.
@@ -175,7 +190,7 @@ impl Voice {
         let (rank, delay) = line.cue();
         if self.pending.is_some_and(|(l, _)| l.cue().0 >= rank) { return; }
         if self.speaking.is_some_and(|(l, _, end)| now + delay < end - 0.6 && l.cue().0 >= rank) { return; }
-        if rank == 1 && now - self.last[line as usize] < 12.0 { return; }
+        if rank == 1 && (now < self.rest || now - self.last[line as usize] < 12.0) { return; }
         self.pending = Some((line, now + delay));
     }
 
@@ -190,6 +205,7 @@ impl Voice {
         if let Some((s, len)) = &self.sounds[line as usize] {
             play_sound(s, PlaySoundParams { looped: false, volume: 1.0 });
             self.speaking = Some((line, now, now + len));
+            self.rest = now + len + 3.0;
         }
     }
 
@@ -228,11 +244,12 @@ mod tests {
     }
     #[test]
     fn important_lines_win() {
-        let mut v = Voice { on: true, sounds: (0..LINES.len()).map(|_| None).collect(), pending: None, speaking: None, last: [-99.0; LINES.len()] };
+        let mut v = Voice { on: true, sounds: (0..LINES.len()).map(|_| None).collect(), pending: None, speaking: None, last: [-99.0; LINES.len()], rest: 0.0 };
         v.request(TrippyNicky, 0.0); v.request(Doogle, 0.0); assert_eq!(v.pending.unwrap().0, TrippyNicky);
         v.request(Douglas, 0.1); assert_eq!(v.pending.unwrap().0, Douglas);
         v.update(2.0, true); assert!(v.pending.is_none());
         v.request(TrippyNicky, 3.0); v.update(4.0, true); v.request(TrippyNicky, 6.0); assert!(v.pending.is_none(), "rationed");
-        v.request(TrippyNicky, 20.0); assert!(v.pending.is_some());
+        v.rest = 21.0; v.request(TrippyNicky, 20.0); assert!(v.pending.is_none(), "resting");
+        v.request(GetGunked, 20.0); assert!(v.pending.is_some(), "big moments ignore the rest");
     }
 }
